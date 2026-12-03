@@ -7,14 +7,14 @@
 ## 1. 项目概览
 
 - **项目名称**：DataPlot
-- **定位**：面向海量测试数据（FLOEFD 热流仿真、电池充放电曲线等）的高性能多轴可视化与格式转换桌面软件。
-- **技术栈**：Python 3.12 + PySide6 (Qt) + Matplotlib + Pandas + OpenPyXL + Inno Setup
+- **定位**：面向海量测试数据（FLOEFD 热流仿真、通用表格、电池充放电曲线）的高性能多轴可视化、格式转换以及电池热失控/3D 瞬态导热仿真桌面软件。
+- **技术栈**：Python 3.12 + PySide6 (Qt) + Matplotlib + NumPy + Pandas + OpenPyXL + Inno Setup
 
 ---
 
 ## 2. 模块架构 (Mixin 组合设计)
 
-主窗口类 `PlotterGUI` 位于 [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py)，通过多重继承组合了以下 Mixin 模块：
+主窗口类 `PlotterGUI` 位于 [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py)，通过多重继承组合了以下 Mixin 与计算引擎模块：
 
 ```mermaid
 graph TD
@@ -24,66 +24,78 @@ graph TD
     PlotterGUI --> PEngine[PlotEngineMixin @ DataPlot_plot_engine.py]
     PlotterGUI --> EExport[ExcelExporterMixin @ DataPlot_excel_exporter.py]
     PlotterGUI --> SManager[SettingsMixin @ DataPlot_settings_manager.py]
+    PlotterGUI --> Sim[SimulationMixin @ DataPlot_simulation.py]
+    PlotterGUI --> FVM3D[FVM3DMixin @ DataPlot_fvm3d_gui.py]
+    Sim --> IdEngine[DataPlot_identification_engine.py]
+    IdEngine --> OptCore[DataPlot_optimization_core.py]
+    FVM3D --> FVMEngine[DataPlot_fvm3d_engine.py]
+    FVM3D --> FVMPost[DataPlot_fvm3d_post.py]
 ```
 
-| 模块文件 | 职责说明 | 关键方法 / 属性 |
+| 模块文件 | 职责说明 | 关键类 / 方法 |
 | :--- | :--- | :--- |
-| [DataPlot_main.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_main.py) | 程序启动入口，控制台编码配置，DPI 兼容性设置，OpenPyXL 日期补丁 | `main()`, `resource_path()` |
-| [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py) | 界面构建主控制器，组件组装，状态绑定，窗口生命周期与布局维护 | `PlotterGUI`, `Var`, `bind_lineedit()` |
-| [DataPlot_plot_engine.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_plot_engine.py) | 绘图引擎核心，负责多 Y 轴双/三轴图、电池循环对比、dQ/dV 图、图例与坐标刷新 | `update_plot()`, `plot_data()`, `_clear_legends()`, `_is_axis_title_visible()` |
-| [DataPlot_data_loader.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_data_loader.py) | 数据解析与加载，支持 Excel、CSV 快速清洗载入，大文件分块处理 | `load_file()`, `convert_csv_to_excel_fast()` |
-| [DataPlot_battery_math.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_battery_math.py) | 电池数据特征计算：工步时间/循环时间重构、dQ/dV 导数滤波平滑 | `calculate_time_diff_series()`, `compute_dqdv()` |
+| [DataPlot_main.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_main.py) | 程序启动入口，控制台编码配置，DPI 兼容性设置，OpenPyXL 日期补丁，多进程 freeze 支持 | `main()`, `resource_path()` |
+| [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py) | 界面主控制器、自定义列表拖动选择 `CustomListWidget`、置顶日志 `PrependFileHandler`、窗口关闭清理 | `PlotterGUI`, `Var`, `CustomListWidget`, `PrependFileHandler` |
+| [DataPlot_plot_engine.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_plot_engine.py) | 绘图引擎核心：多 Y 轴图、电池循环对比、dQ/dV、dV/dQ、图例清洗与坐标刷新 | `update_plot()`, `plot_data()`, `clean_legend_label()`, `_clear_legends()` |
+| [DataPlot_data_loader.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_data_loader.py) | 数据解析与加载，支持 Excel / CSV 快速载入与分块转换 | `load_file()`, `convert_csv_to_excel_fast()` |
+| [DataPlot_battery_math.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_battery_math.py) | 电池数据特征计算：工步/循环时间重构、dQ/dV 与 dV/dQ 滤波平滑 | `calculate_time_diff_series()`, `compute_dqdv()` |
 | [DataPlot_excel_exporter.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_excel_exporter.py) | 绘图曲线干净数据导出为 Excel | `save_plot_data_to_excel()` |
 | [DataPlot_settings_manager.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_settings_manager.py) | 用户配置保存与恢复，对接 `settings.json` | `save_settings()`, `load_settings()` |
+| [DataPlot_simulation.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_simulation.py) | 仿真主面板：1D 热失控仿真、1D 多步动力学参数辨识、ARC 绝热参数辨识、多色谱云图切换 | `SimulationMixin`, `SimulationWorker` |
+| [DataPlot_identification_engine.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_identification_engine.py) | 1D TR 多核 PSO 参数辨识与 ARC 绝热参数辨识后台线程（含延长因子支持） | `TR1DIdentifyWorker`, `ARCIdentifyWorker` |
+| [DataPlot_optimization_core.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_optimization_core.py) | 纯 NumPy 内置优化算法库（PSO、Nelder-Mead、自适应 RK45） | `PSOSolver`, `nelder_mead_minimize()` |
+| [DataPlot_fvm3d_engine.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_fvm3d_engine.py) | 3D 单元中心 FVM 瞬态导热引擎：正交各向异性、六面独立边界、4 种热源模式、纯 NumPy 无矩阵 7 点 Jacobi-PCG | `FVM3DConfig`, `FVM3DOperator`, `run_fvm3d_simulation()` |
+| [DataPlot_fvm3d_post.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_fvm3d_post.py) | 纯 NumPy 三线性插值、CAE 风格 3D 实体/剖切/六表面云图绘制与 ParaView `.vtk` 导出 | `render_3d_overview_on_fig()`, `render_cae_3d_cutaway_on_fig()`, `export_vtk_structured_grid()` |
+| [DataPlot_fvm3d_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_fvm3d_gui.py) | 3D FVM 瞬态导热仿真 GUI 面板与后台线程 | `FVM3DMixin`, `FVM3DWorker` |
 
 ---
 
 ## 3. 关键编程规范与陷阱守则
 
 ### 3.1 `Var` 状态包装类与 UI 交互
-- 项目使用自定义的轻量级 `Var` 类作为属性观察者（支持 `.get()`、`.set()` 和 `.trace_add('write', cb)`）。
-- **避坑提示**：
-  - `self.x_title` 是 `QLineEdit` 组件，其文本读取使用 `.text()`，而非 `Var.get()`。在读取时应使用安全兼容写法：
-    ```python
-    x_title_text = self.x_title.text() if hasattr(self.x_title, 'text') else self.x_title.get()
-    ```
-  - 坐标轴显隐状态读取请统一使用 `self._is_axis_title_visible(settings_list, axis_idx)`，不要直接在参数默认值中临时实例化 `Var`。
-
-### 3.2 Matplotlib 图例清理机制
-- 在多 Y 轴绘图时，图例会通过 `add_artist` 添加到主画布。直接调用 `ax.get_legend().remove()` 可能因为对象不在内置列表而触发 `ValueError: list.remove(x): x not in list`。
-- **清理图例必须统一调用**：
+- `self.x_title` 是 `QLineEdit` 组件，读取文本时统一使用安全写法：
   ```python
-  self._clear_legends(self.fig.axes)
+  x_title_text = self.x_title.text() if hasattr(self.x_title, 'text') else self.x_title.get()
   ```
+- 坐标轴显隐状态读取统一使用 `self._is_axis_title_visible(settings_list, axis_idx)`。
 
-### 3.3 异步回调闭包与作用域安全
-- 在 `except Exception as e:` 之后，若使用 `QTimer.singleShot(0, lambda: ...)`，**不可在 lambda 体内直接引用 `str(e)`**，因为 Python 会在退出 except 块时自动执行 `del e`。必须固化参数：
-  ```python
-  error_msg = f"操作失败: {str(e)}"
-  QTimer.singleShot(0, lambda msg=error_msg: QMessageBox.critical(self, "错误", msg))
-  ```
+### 3.2 `CustomListWidget` 拖动多选与筛选隐藏项
+- `CustomListWidget` 实现了自定义拖动选择状态机（`mousePressEvent` / `mouseMoveEvent` / `mouseReleaseEvent`），在按下左键时必须同步更新 `setCurrentRow(row, QItemSelectionModel.SelectionFlag.NoUpdate)`，并在拖动遍历区间时跳过 `item.isHidden()` 项，避免误选第 1 项或误选被筛选隐藏的列。
+
+### 3.3 图例清洗策略 (`clean_legend_label`)
+- `battery` 模式：移除末尾括号单位（如 `(℃)`、`(V)`）。
+- `floefd` 模式：若包含“温度”，截断“温度”及后续字符。
+- `general` 通用模式：完整保留原始列名（如 `负极温度-1.0mΩ`），不得截断后缀。
+
+### 3.4 Matplotlib 图例清理与异步闭包安全
+- 多 Y 轴图例清理必须统一调用 `self._clear_legends(self.fig.axes)`。
+- 在 `except Exception as e:` 中配合 `QTimer.singleShot` 时，必须先将 `str(e)` 固化为默认参数（`lambda msg=error_msg: ...`）。
+
+### 3.5 日志记录与进程退出安全
+- `DataPlot.log` 使用 `PrependFileHandler`，每条新日志写入文件第一行（最新记录置顶，默认保留最近 2000 行，UTF-8 编码）。
+- `closeEvent` 在调用 `os._exit(0)` 前必须对运行中的 `tr_id_worker`、`sim_worker`、`arc_id_worker`、`fvm3d_worker` 调用 `cancel()`，防止多进程池子进程泄漏。
+
+### 3.6 代码与仓库卫生约定
+- 界面文本、日志及 `CHANGELOG.md` 禁止随意引入 emoji 字符。
+- `.gitignore` 严格排除 `Scheme_Adaptive_Substep_Identify/`、`Scheme_Adaptive_Substep_Para/` 与发布脚本 `Publish_GitHub_Release.*`，切勿纳入 Git 版本控制。
 
 ---
 
 ## 4. 版本管理与一键打包发布工作流
 
 ### 4.1 版本号同步定义
-修改版本号时需保持以下位置一致（脚本已支持自动读取同步）：
-1. [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py)：`self.setWindowTitle("DataPlot vX.Y.Z")` 与 `self.version = "X.Y.Z"`；
+1. [DataPlot_app_gui.py](file:///e:/Antigravity/DataPlot/DataPlot_QT/DataPlot_app_gui.py)：`self.setWindowTitle("DataPlot vX.Y.Z")`；
 2. [setup.iss](file:///e:/Antigravity/DataPlot/DataPlot_QT/setup.iss)：`#define MyAppVersion "X.Y.Z"`。
 
 ### 4.2 本地打包测试
 ```powershell
 python Build_DataPlot_Setup.py
 ```
-- 会自动执行 `DataPlot_gui_exe.py`（PyInstaller 打包输出至 `dist/DataPlot/`）；
-- 会自动定位 Inno Setup 编译器，编译生成 `installer_output/DataPlot_Setup.exe`。
 
 ### 4.3 一键发布至 GitHub Release
 ```powershell
-python Publish_GitHub_Release.py -v vX.Y.Z -m "版本说明信息"
+python Publish_GitHub_Release.py --build -v vX.Y.Z -m "版本说明信息"
 ```
-- 自动完成本地 Portable ZIP 压缩、Git Commit、Git Tag、Push main 与 Tag、调用 GitHub REST API 创建 Release 并上传 EXE 和 ZIP 附件。
 
 ---
 
@@ -91,14 +103,17 @@ python Publish_GitHub_Release.py -v vX.Y.Z -m "版本说明信息"
 
 详细更新日志见 [CHANGELOG.md](file:///e:/Antigravity/DataPlot/DataPlot_QT/CHANGELOG.md)。
 
-- **v1.1.1 (2026-10-09)**：
-  - 修复 `DataPlot_plot_engine.py` 中 `Var` 未定义导致的绘图崩溃报错；
-  - 修复非 general 模式下 `self.x_title.get()` 的 `AttributeError` 崩溃隐患；
-  - 修复 Y 轴 Min/Max 为空时（自动缩放），点击“显示/隐藏”或修改标题未刷新界面的问题；
-  - 引入 `_clear_legends` 解决 Matplotlib `list.remove` 内部异常；
-  - 修复 CSV 异步转换回调闭包异常；
-  - 发布 GitHub Release v1.1.1。
-- **v1.1.0 (2026-09-30)**：
-  - 坐标轴范围增加标题显示/隐藏切换开关；
-  - 图例水平位置增加折叠面板与三轴滑动调节滑块，支持一键重置默认坐标；
-  - 配置持久化升级。
+- **v2.1.1 (2026-12-03)**：
+  - 修复 GENERAL 模式图例截断（`-1.0mΩ` 后缀保留）；
+  - 修复 3D FVM 几何输入栏两列宽度对齐与六表面边界条件表格行高重叠；
+  - 修复 `CustomListWidget` 拖动多选误选第 1 项及筛选状态下误选隐藏项；
+  - 修复 1D TR 参数辨识“对齐测点”键名不匹配（`pos_mode` / `target_pos_mode`）；
+  - `closeEvent` 增加后台仿真/辨识进程安全中止；`DataPlot.log` 改为第一行置顶追加。
+- **v2.1.0 (2026-11-26)**：
+  - 新增 3D FVM 瞬态导热仿真模块（`FVM_Thermal_OP_TPower`），内置纯 NumPy 无矩阵 7 点 Jacobi-PCG 求解器、4 种热源模式、六面独立边界与 CAE 3D 云图/VTK/Markdown 报告导出。
+- **v2.0.4 (2026-11-09)**：
+  - 1D TR 辨识最优参数自动回填设置面板；修复辨识对标图 x 轴被正向仿真 `t_max` 截断缺陷并新增独立辨识截止时间输入项。
+- **v2.0.3 (2026-11-09)**：
+  - 仿真时空云图新增 18 种 ColorMap 独立记忆与切换，温度时空图默认改为 `jet`。
+- **v2.0.0 ~ v2.0.2 (2026-11-08 ~ 11-09)**：
+  - 引入 1D 热失控仿真、1D 多步动力学 PSO 辨识与 ARC 绝热参数辨识（含延长因子 1.35）；修复多核 PSO 中止死锁与概览卡片被清空问题。

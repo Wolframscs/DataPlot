@@ -4,20 +4,30 @@
 
 ---
 
-## [v2.1.0] - 2026-11-25
+## [v2.1.1] - 2026-12-03
 
-### 1. 新增电芯电-热耦合仿真模块（HGP 产热 + 0D / 3D FVM 热模型）
-- **完整集成 HGP 多阶段/多循环电-热耦合引擎**（`DataPlot_hgp_engine.py`）：
-  - 完整覆盖全部充放电与静置驱动方式：恒倍率充电（`CC`）、恒压充电（`CV`）、二维温度-SOC 查表快充（`CC_CMap`）、恒负参防析锂快充（`CC_NegRef`）、电流时序充电（`CC_CProfile`）、功率时序充电（`CC_PProfile`）、恒倍率放电（`DC`）、双向电流/功率放电（`DC_CProfile` / `DC_PProfile`，含能量回收）、静置弛豫（`Rest`），以及任意阶段序列组合与 $N$ 圈循环；
-  - 支持双电压模型切换：倍率-SOC 双向查表模型（含一阶电压弛豫滤波、SOH 容量衰减与内阻增长）与 NASA NDARC 归一化电池模型（`DataPlot_normmodel_engine.py`，含温度依赖）；
-  - 完整输出不可逆产热 $Q_{\text{irr}}$（`HGP`）、可逆熵热 $Q_{\text{rev}}$ 与总产热 $Q_{\text{tot}}$（`HGP_dUdT`）。
-- **完整集成 3D FVM 瞬态导热求解器**（`DataPlot_fvm3d_engine.py`、`DataPlot_fvm3d_post.py`）：
-  - 支持 0D 集总单节点模型（含底面水冷 35°C/30°C 滞回策略与空冷模式）与 3D 单元中心型 FVM 瞬态导热模型（正交各向异性导热 $k_x, k_y, k_z$、六面独立边界条件：对流/定温/热流/绝热、可选底面水冷滞回与多测点温度反馈）自由切换；
-  - 支持“外部产热功率表（`Power.xlsx`）/ 恒定功率”直接驱动 3D FVM 瞬态计算；
-  - 默认内置零额外依赖的纯 NumPy 无矩阵 7 点 Jacobi-PCG 求解器（32,000 单元 600s 仅需约 0.6s），同时兼容可选 SciPy 稀疏 LU 缓存直接求解。
-- **嵌入式后处理与数据导出**（`DataPlot_ecthermal_gui.py`）：
-  - 新增 2x3 电-热综合曲线图、产热分量分解图、3D 温度统计与 CAE 实体云图总览、3D 内部正交剖切三联图、六表面温度展开云图及空间温差演化曲线；
-  - 支持 3D 时刻快照滑条回放、18 种色谱 Map 实时切换、Excel（`CycleOut` / `CycleSummary` / `Thermal3D_Stats`）导出及 ParaView 兼容 `.vtk` 导出。
+### 1. 绘图与列表交互修复
+- **GENERAL 模式图例后缀完整保留**：修复 `clean_legend_label` 在通用模式下误截断“温度”及后续字符（如 `-1.0mΩ`）的问题，仅在 `floefd` 模式执行温度后缀裁剪。
+- **Y 轴列表拖动多选精确化**：重写 `CustomListWidget` 的鼠标按下/移动/释放状态机，修复从非首行向下拖动时误选中第 1 项的问题，并在筛选状态下自动跳过被隐藏的列表项，支持拖动反选与回拉撤销。
+
+### 2. 仿真模块与系统稳定性修复
+- **3D FVM 界面布局优化**：将“线性求解器”独立成行并设置输入网格等比列伸缩，确保几何/物性参数左右两列等宽；增大六表面边界条件表格行高至 34px 并增加空单元格防护，彻底消除下拉框行间重叠。
+- **1D TR 辨识测点配置生效修复**：修复 `DataPlot_simulation.py`（`target_pos_mode`）与 `DataPlot_identification_engine.py`（`pos_mode`）键名不一致导致非均温测点静默退回 `mean` 的缺陷。
+- **窗口关闭安全回收子进程**：在 `closeEvent` 退出前主动取消正在运行的仿真与多核 PSO 辨识后台线程，避免残留子进程。
+- **日志文件置顶倒序写入**：`DataPlot.log` 改为 `PrependFileHandler` 实现，每次启动与运行产生的新日志自动写入第一行（最新记录置顶，自动保留最近 2000 行）。
+
+---
+
+## [v2.1.0] - 2026-11-26
+
+### 1. 新增 3D FVM 瞬态导热仿真模块（`FVM_Thermal_OP_TPower`）
+- **核心求解引擎**（`DataPlot_fvm3d_engine.py`）：
+  - 基于三维单元中心有限体积法（7 点模板），支持正交各向异性导热（$k_x, k_y, k_z$）、结构化六面体网格（$n_x \times n_y \times n_z$）与六表面独立边界条件（对流 `convection`、定温 `temperature`、热流 `heat_flux`、绝热 `adiabatic`）；
+  - 完整支持 4 种产热功率模式：功率表插值（`table`，兼容 `Power.xlsx` / `.csv`）、恒定总功率（`constant`）、时间函数 $Q_h(t)$（`time_func`）以及温度函数 $Q_h(T)$（`temp_func`，含预测-校正）；
+  - 支持 $\theta$ 法时间积分（Crank-Nicolson / Backward Euler）与可选自适应步长；内置零新增依赖的纯 NumPy 无矩阵 7 点 Jacobi-PCG 求解器（32,000 单元 600s 仅需约 0.6s），同时可选 SciPy 稀疏 LU 缓存直接求解。
+- **嵌入式后处理与导出**（`DataPlot_fvm3d_post.py`、`DataPlot_fvm3d_gui.py`）：
+  - 新增 4 类 3D 后处理视图：3D 温度统计与实体云图总览、CAE 风格 3D 实体与内部正交剖切三联图、六表面温度展开云图（2x3）以及空间温差演化曲线（$T_{\max} - T_{\min}$）；
+  - 支持 18 种色谱 Map 实时切换、3D 快照时间滑条回放，以及 Excel 统计表、ParaView `.vtk` 温度场和 Markdown 分析报告导出。
 
 ---
 

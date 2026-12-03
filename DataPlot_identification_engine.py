@@ -314,8 +314,8 @@ class TR1DIdentifyWorker(QThread):
             t_arr = np.linspace(0.0, t_max, n_steps)
             T_exp_interp = np.interp(t_arr, t_exp, T_exp)
 
-            # 测点映射
-            pos_mode = ident_cfg.get("pos_mode", "mean")
+            # 测点映射 (兼容 pos_mode 与 target_pos_mode)
+            pos_mode = ident_cfg.get("pos_mode", ident_cfg.get("target_pos_mode", "mean"))
             use_mean_temp = (str(pos_mode).strip().lower() == "mean")
             target_layer_idx = 0
             if not use_mean_temp:

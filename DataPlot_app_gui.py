@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox, QListWidget, QListWidgetItem, QScrollArea, QTextEdit, QMessageBox, QFileDialog,
     QButtonGroup, QSplitter, QGroupBox, QSizePolicy, QLayout, QMenu, QApplication, QDialog, QSlider
 )
-from PySide6.QtCore import Qt, QTimer, Slot, QEvent, QObject
+from PySide6.QtCore import Qt, QTimer, Slot, QEvent, QObject, QItemSelectionModel
 from PySide6.QtGui import QIcon, QFont, QTextCursor
 
 class CustomLineEdit(QLineEdit):
@@ -38,7 +38,7 @@ from DataPlot_plot_engine import PlotEngineMixin
 from DataPlot_excel_exporter import ExcelExporterMixin
 from DataPlot_settings_manager import SettingsMixin
 from DataPlot_simulation import SimulationMixin
-from DataPlot_ecthermal_gui import ECThermalMixin
+from DataPlot_fvm3d_gui import FVM3DMixin
 
 def resource_path(relative_path):
     """ 获取资源的绝对路径，兼容开发环境与PyInstaller打包后的环境 """
@@ -107,6 +107,11 @@ class CustomListWidget(QListWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
         self._callbacks = []
+        self._drag_selecting = False
+        self._drag_start_row = -1
+        self._drag_last_row = -1
+        self._drag_target_state = True
+        self._drag_initial_states = None
         self.itemSelectionChanged.connect(self._on_selection_changed)
 
     def mousePressEvent(self, event):
@@ -114,10 +119,59 @@ class CustomListWidget(QListWidget):
             item = self.itemAt(event.pos())
             if item:
                 if not (event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
-                    item.setSelected(not item.isSelected())
+                    row = self.row(item)
+                    self._drag_selecting = True
+                    self._drag_start_row = row
+                    self._drag_last_row = row
+                    self._drag_target_state = not item.isSelected()
+                    self._drag_initial_states = [
+                        self.item(i).isSelected() for i in range(self.count())
+                    ]
+                    self.setCurrentRow(row, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    self.blockSignals(True)
+                    item.setSelected(self._drag_target_state)
+                    self.blockSignals(False)
                     self._on_selection_changed()
+                    event.accept()
                     return
+        self._drag_selecting = False
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_selecting and (event.buttons() & Qt.MouseButton.LeftButton):
+            item = self.itemAt(event.pos())
+            if item is not None and self._drag_initial_states is not None:
+                curr_row = self.row(item)
+                if curr_row != self._drag_last_row:
+                    self._drag_last_row = curr_row
+                    lo = min(self._drag_start_row, curr_row)
+                    hi = max(self._drag_start_row, curr_row)
+                    self.blockSignals(True)
+                    n_items = min(self.count(), len(self._drag_initial_states))
+                    for i in range(n_items):
+                        it = self.item(i)
+                        if it.isHidden():
+                            it.setSelected(self._drag_initial_states[i])
+                        elif lo <= i <= hi:
+                            it.setSelected(self._drag_target_state)
+                        else:
+                            it.setSelected(self._drag_initial_states[i])
+                    self.setCurrentRow(curr_row, QItemSelectionModel.SelectionFlag.NoUpdate)
+                    self.blockSignals(False)
+                    self._on_selection_changed()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_selecting:
+            self._drag_selecting = False
+            self._drag_start_row = -1
+            self._drag_last_row = -1
+            self._drag_initial_states = None
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def _show_context_menu(self, pos):
         item = self.itemAt(pos)
@@ -508,7 +562,35 @@ class CanvasResizeFilter(QObject):
     def eventFilter(self, obj, event):
         return super().eventFilter(obj, event)
 
-class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, ECThermalMixin):
+class PrependFileHandler(logging.Handler):
+    """自定义日志处理器：将每条新日志写入文件第一行（最新记录始终置顶）"""
+    def __init__(self, filename, encoding='utf-8', max_lines=2000):
+        super().__init__()
+        self.filename = filename
+        self.encoding = encoding
+        self.max_lines = max_lines
+
+    def emit(self, record):
+        try:
+            msg = self.format(record) + '\n'
+            self.acquire()
+            try:
+                old_lines = []
+                if os.path.exists(self.filename):
+                    with open(self.filename, 'r', encoding=self.encoding, errors='replace') as f:
+                        old_lines = f.readlines()
+                if self.max_lines and len(old_lines) >= self.max_lines:
+                    old_lines = old_lines[:self.max_lines - 1]
+                with open(self.filename, 'w', encoding=self.encoding) as f:
+                    f.write(msg)
+                    f.writelines(old_lines)
+            finally:
+                self.release()
+        except Exception:
+            self.handleError(record)
+
+
+class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("DataPlot v2.1.0")
@@ -523,12 +605,13 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         
         script_dir = os.path.dirname(os.path.abspath(__file__))
         log_path = os.path.join(script_dir, 'DataPlot.log')
-        # 设置日志（指定 UTF-8 编码防止中文乱码）
+        # 设置日志（UTF-8 编码，每条新日志写入第一行，最新记录置顶）
+        prepend_handler = PrependFileHandler(log_path, encoding='utf-8', max_lines=2000)
+        prepend_handler.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)s'))
         logging.basicConfig(
-            filename=log_path,
+            handlers=[prepend_handler],
             level=logging.INFO,
-            format='%(asctime)s - %(levelname)s - %(message)s',
-            encoding='utf-8'
+            force=True
         )
         self.logger = logging.getLogger('DataPlot')
         
@@ -3376,6 +3459,14 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
     def closeEvent(self, event):
         """窗口关闭时的清理工作"""
         try:
+            for w_attr in ('tr_id_worker', 'sim_worker', 'arc_id_worker', 'fvm3d_worker'):
+                w = getattr(self, w_attr, None)
+                if w is not None and hasattr(w, 'isRunning') and w.isRunning():
+                    try:
+                        if hasattr(w, 'cancel'):
+                            w.cancel()
+                    except Exception:
+                        pass
             self.clear_memory()
             logging.shutdown()
             event.accept()

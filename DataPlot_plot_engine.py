@@ -61,19 +61,23 @@ class PlotEngineMixin:
     def clean_legend_label(self, label):
         """清洗图例标签：
         - 如果是 battery 模式，移除末尾的单位括号（如 (℃), (A), (V) 等）
-        - 如果是其他模式，若包含“温度”，则删除“温度”及后面的字符
+        - 如果是 floefd 模式，若包含“温度”，则删除“温度”及后面的字符
+        - 如果是 general 等通用模式，完整保留原始列名，避免截断后缀标识（如 -1.0mΩ）
         """
         label_str = str(label)
-        if self.file_type.get() == "battery":
+        ftype = self.file_type.get()
+        if ftype == "battery":
             for char in ['(', '（']:
                 if char in label_str:
                     pos = label_str.find(char)
                     return label_str[:pos].rstrip()
             return label_str
-        else:
+        elif ftype == "floefd":
             if "温度" in label_str:
                 pos = label_str.find("温度")
                 return label_str[:pos].rstrip()
+            return label_str
+        else:
             return label_str
 
     def _get_series_for_x(self, x_col, df_to_plot):

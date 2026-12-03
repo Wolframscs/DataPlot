@@ -2,16 +2,17 @@
 """
 DataPlot_fvm3d_engine.py
 3D Cell-Centered Finite Volume Method (FVM) Transient Thermal Solver.
-Refactored from FVM_Thermal_OP_TPower (fvm_mesh_volume.py + fvm_solver.py):
+Ported from FVM_Thermal_OP_TPower (fvm_mesh_volume.py + fvm_solver.py):
   - Orthogonal anisotropic thermal conductivity (kx, ky, kz)
   - 6 independent surface boundary conditions (convection/robin, temperature/dirichlet,
     heat_flux/neumann, adiabatic/insulated)
+  - All 4 heat source modes: 'table' (Power.xlsx/.csv), 'constant', 'time_func', 'temp_func'
+  - Theta-method time integration (CN / Backward Euler) + optional adaptive time stepping
   - Default zero-dependency Pure NumPy matrix-free 7-point Jacobi-PCG solver
-  - Optional SciPy sparse direct solver (cached LU when dt & BCs are fixed)
-  - Standalone runner (table / constant / time_func / temp_func) and
-    FVM3DThermalStepper for bidirectional coupling with DataPlot_hgp_engine
+  - Optional SciPy sparse LU cached direct solver
 """
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -154,23 +155,6 @@ def reconstruct_boundary_wall_temperature(
     return wall_T
 
 
-def compute_temperature_statistics(T_history: List[np.ndarray], cell_volumes: Optional[np.ndarray] = None) -> Dict[str, List[float]]:
-    stats = {'min': [], 'max': [], 'avg': [], 'std': []}
-    weights = (cell_volumes / np.sum(cell_volumes)) if cell_volumes is not None else None
-    for T in T_history:
-        stats['min'].append(float(np.min(T)))
-        stats['max'].append(float(np.max(T)))
-        if weights is not None:
-            m = float(np.sum(weights * T))
-            s = float(np.sqrt(np.sum(weights * (T - m) ** 2)))
-        else:
-            m = float(np.mean(T))
-            s = float(np.std(T))
-        stats['avg'].append(m)
-        stats['std'].append(s)
-    return stats
-
-
 # ==============================================================================
 # 2. Matrix-Free 3D FVM Operator & Jacobi-PCG / Optional SciPy Direct Solver
 # ==============================================================================
@@ -208,7 +192,6 @@ class FVM3DOperator:
         self.M_diag_3d = self.M_diag_1d.reshape((self.nx, self.ny, self.nz))
 
         dx, dy, dz = mesh['dx'], mesh['dy'], mesh['dz']
-        # Precompute internal face conductances once
         if self.nx > 1:
             area_x = np.broadcast_to(dy[None, :, None] * dz[None, None, :], (self.nx - 1, self.ny, self.nz))
             self.Gx = compute_harmonic_conductance(self.kx, 0.5 * dx[:-1, None, None], 0.5 * dx[1:, None, None], area_x)
@@ -227,7 +210,6 @@ class FVM3DOperator:
         else:
             self.Gz = None
 
-        # Internal diagonal of K (independent of BCs)
         diag_int = np.zeros((self.nx, self.ny, self.nz), dtype=np.float64)
         if self.Gx is not None:
             diag_int[:-1, :, :] += self.Gx
@@ -240,12 +222,10 @@ class FVM3DOperator:
             diag_int[:, :, 1:] += self.Gz
         self._diag_K_internal_1d = diag_int.ravel()
 
-        # Boundary-dependent state
         self.boundary_conditions: Dict[str, Dict[str, Any]] = {}
         self.diag_K_3d = np.zeros((self.nx, self.ny, self.nz), dtype=np.float64)
         self.F_b = np.zeros(self.n_cells, dtype=np.float64)
 
-        # Optional SciPy sparse caches
         self._K_sparse = None
         self._M_sparse = None
         self._cached_lu = None
@@ -254,7 +234,6 @@ class FVM3DOperator:
         self.update_boundaries(boundary_conditions)
 
     def update_boundaries(self, boundary_conditions: Dict[str, Dict[str, Any]]):
-        """Update boundary conditions without recomputing internal conductances."""
         self.boundary_conditions = {k: dict(v) for k, v in boundary_conditions.items()}
         diag_K_1d = self._diag_K_internal_1d.copy()
         F_b = np.zeros(self.n_cells, dtype=np.float64)
@@ -296,7 +275,6 @@ class FVM3DOperator:
             self._build_scipy_matrices(diag_K_1d)
 
     def _build_scipy_matrices(self, diag_K_1d: np.ndarray):
-        """Assemble CSR matrices M and K for optional SciPy sparse direct solver."""
         cg = self.mesh['cell_grid']
         rows_list, cols_list, data_list = [], [], []
         if self.Gx is not None:
@@ -329,7 +307,6 @@ class FVM3DOperator:
         self._M_sparse = sp_diags(self.M_diag_1d, format='csr')
 
     def apply_K_3d(self, T3: np.ndarray) -> np.ndarray:
-        """Matrix-free 7-point application of K to 3D field T3."""
         out = self.diag_K_3d * T3
         if self.Gx is not None:
             out[:-1, :, :] -= self.Gx * T3[1:, :, :]
@@ -344,10 +321,6 @@ class FVM3DOperator:
 
     def step_theta(self, T_prev: np.ndarray, qh_n: float, dt: float,
                    theta: float = 0.5, qh_np1: Optional[float] = None) -> np.ndarray:
-        """
-        Advance temperature field by dt using the theta-method:
-          (M + theta * dt * K) T^{n+1} = (M - (1 - theta) * dt * K) T^n + dt * [(1-theta) F^n + theta F^{n+1}]
-        """
         if dt <= 0.0:
             return T_prev.copy()
 
@@ -355,7 +328,6 @@ class FVM3DOperator:
         F_eff_1d = qh_eff * self.F_unit + self.F_b
 
         if self.n_cells == 1:
-            # Exact scalar formula for 1x1x1 cell
             m = float(self.M_diag_1d[0])
             k = float(self.diag_K_3d[0, 0, 0])
             rhs = (m - (1.0 - theta) * dt * k) * T_prev[0] + dt * F_eff_1d[0]
@@ -375,14 +347,12 @@ class FVM3DOperator:
             except Exception:
                 return sp_spsolve(A.tocsr(), b)
 
-        # Pure NumPy matrix-free Jacobi-PCG
         T_prev_3d = T_prev.reshape((self.nx, self.ny, self.nz))
         KT_prev = self.apply_K_3d(T_prev_3d)
         b_3d = self.M_diag_3d * T_prev_3d - ((1.0 - theta) * dt) * KT_prev + dt * F_eff_1d.reshape((self.nx, self.ny, self.nz))
 
         alpha_k = theta * dt
         if alpha_k <= 0.0:
-            # Explicit Euler
             return (b_3d / self.M_diag_3d).ravel()
 
         M_inv = 1.0 / (self.M_diag_3d + alpha_k * self.diag_K_3d)
@@ -430,39 +400,34 @@ def adaptive_time_step(T_prev: np.ndarray, T_current: np.ndarray, dt: float,
 
 
 # ==============================================================================
-# 3. 3D FVM Coupled Thermal Stepper (Plugs into DataPlot_hgp_engine)
+# 3. Configuration, Safe Expression Evaluator & Standalone FVM Runner
 # ==============================================================================
 
 @dataclass
 class FVM3DConfig:
-    """Configuration for 3D FVM thermal model."""
+    """Configuration for 3D FVM transient thermal simulation."""
     lx: float = 0.160
     ly: float = 0.020
     lz: float = 0.200
-    nx: int = 20
-    ny: int = 10
-    nz: int = 20
+    nx: int = 40
+    ny: int = 20
+    nz: int = 40
     kx: float = 25.0
     ky: float = 0.99
     kz: float = 25.0
     rho: float = 2500.0
     cp: float = 1080.0
     theta: float = 0.5
-    dt_th: float = 5.0
-    exact_boundary_series: bool = True
-    solver_mode: str = 'numpy_pcg'   # 'numpy_pcg' or 'scipy_direct'
-    feedback_sensor: str = 'T_mean'  # 'T_mean', 'T_max', 'T_core', 'T_bottom_avg'
-    cooling_sensor: str = 'T_max'    # 'T_max', 'T_mean', 'T_bottom_avg'
-    bottom_liquid_hysteresis: bool = False
-    t_cool_on: float = 35.0
-    t_cool_off: float = 30.0
-    h_liquid_on: float = 300.0
-    h_liquid_off: float = 10.0
-    t_liquid: float = 20.0
-    t_amb: float = 25.0
+    dt_initial: float = 5.0
+    total_time: float = 600.0
     t_init: float = 25.0
-    coeff_temp: float = 1.0
-    snapshot_interval: float = 60.0
+    exact_boundary_series: bool = True
+    adaptive_dt: bool = False
+    min_dt: float = 0.1
+    max_dt: float = 20.0
+    max_error: float = 0.1
+    solver_mode: str = 'numpy_pcg'   # 'numpy_pcg' or 'scipy_direct'
+    snapshot_interval: float = 30.0
     max_snapshots: int = 60
     boundary_conditions: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
         'bottom': {'type': 'convection', 'h': 300.0, 'T_inf': 25.0},
@@ -474,174 +439,25 @@ class FVM3DConfig:
     })
 
 
-class FVM3DThermalStepper:
-    """
-    Bidirectionally coupled 3D FVM thermal stepper for DataPlot_hgp_engine.
-    Accumulates electrical heat Q_tot over macro thermal step dt_th, advances 3D FVM,
-    handles optional bottom liquid cooling hysteresis, and feeds back selected T sensor.
-    """
-
-    def __init__(self, fvm_cfg: FVM3DConfig):
-        self.cfg = fvm_cfg
-        self.mesh = generate_fvm_mesh(
-            (0.0, fvm_cfg.lx), (0.0, fvm_cfg.ly), (0.0, fvm_cfg.lz),
-            fvm_cfg.nx, fvm_cfg.ny, fvm_cfg.nz
-        )
-        self.domain_volume = float(np.sum(self.mesh['cell_volumes']))
-        self.weights = self.mesh['cell_volumes'] / self.domain_volume
-        self.material_props = {
-            'kx': fvm_cfg.kx, 'ky': fvm_cfg.ky, 'kz': fvm_cfg.kz,
-            'rho': fvm_cfg.rho, 'cp': fvm_cfg.cp,
-        }
-        self.base_bcs = {k: dict(v) for k, v in fvm_cfg.boundary_conditions.items()}
-        self.T_field = np.full(self.mesh['n_cells'], float(fvm_cfg.t_init), dtype=np.float64)
-        self.cooling_on = False
-
-        if fvm_cfg.bottom_liquid_hysteresis:
-            self.cooling_on = (float(fvm_cfg.t_init) >= fvm_cfg.t_cool_on)
-            self._apply_bottom_hysteresis_bc(self.base_bcs, self.cooling_on)
-
-        self.operator = FVM3DOperator(
-            self.mesh, fvm_cfg.kx, fvm_cfg.ky, fvm_cfg.kz,
-            fvm_cfg.rho, fvm_cfg.cp, self.base_bcs,
-            exact_boundary_series=fvm_cfg.exact_boundary_series,
-            solver_mode=fvm_cfg.solver_mode,
-        )
-
-        # Macro-step accumulators
-        self._dt_accum = 0.0
-        self._q_energy_accum = 0.0
-        self._last_t = 0.0
-        self._last_snap_t = 0.0
-
-        # History storage
-        self.t_history: List[float] = [0.0]
-        self.stats: Dict[str, List[float]] = {
-            'min': [float(fvm_cfg.t_init)],
-            'max': [float(fvm_cfg.t_init)],
-            'avg': [float(fvm_cfg.t_init)],
-            'std': [0.0],
-        }
-        self.q_history: List[float] = [0.0]
-        self.cool_history: List[int] = [1 if self.cooling_on else 0]
-        self.t_snapshots: List[float] = [0.0]
-        self.T_snapshots: List[np.ndarray] = [self.T_field.copy()]
-
-    def _apply_bottom_hysteresis_bc(self, bcs: Dict[str, Dict[str, Any]], cool_on: bool):
-        bcs['bottom'] = {
-            'type': 'convection',
-            'h': float(self.cfg.h_liquid_on if cool_on else self.cfg.h_liquid_off),
-            'T_inf': float(self.cfg.t_liquid if cool_on else self.cfg.t_amb),
-        }
-
-    def _read_sensor(self, sensor: str) -> float:
-        s = str(sensor).strip()
-        if s == 'T_max':
-            return float(np.max(self.T_field))
-        if s == 'T_core':
-            cg = self.mesh['cell_grid']
-            idx = cg[self.mesh['nx'] // 2, self.mesh['ny'] // 2, self.mesh['nz'] // 2]
-            return float(self.T_field[idx])
-        if s == 'T_bottom_avg':
-            cells = self.mesh['boundary_cells']['bottom']
-            return float(np.mean(self.T_field[cells]))
-        return float(np.sum(self.weights * self.T_field))
-
-    def reset_temperature(self, T_val: float, T_amb_val: Optional[float] = None):
-        self.T_field.fill(float(T_val))
-        if T_amb_val is not None:
-            self.cfg.t_amb = float(T_amb_val)
-        if self.cfg.bottom_liquid_hysteresis:
-            self.cooling_on = (float(T_val) >= self.cfg.t_cool_on)
-            self._apply_bottom_hysteresis_bc(self.base_bcs, self.cooling_on)
-            self.operator.update_boundaries(self.base_bcs)
-        self.stats['min'][0] = float(T_val)
-        self.stats['max'][0] = float(T_val)
-        self.stats['avg'][0] = float(T_val)
-        self.T_snapshots[0] = self.T_field.copy()
-
-    def _advance_fvm(self, q_avg_W: float, dt_macro: float, t_now: float):
-        if self.cfg.bottom_liquid_hysteresis:
-            T_ctrl = self._read_sensor(self.cfg.cooling_sensor)
-            new_cool = self.cooling_on
-            if T_ctrl >= self.cfg.t_cool_on:
-                new_cool = True
-            elif T_ctrl <= self.cfg.t_cool_off:
-                new_cool = False
-            if new_cool != self.cooling_on:
-                self.cooling_on = new_cool
-                self._apply_bottom_hysteresis_bc(self.base_bcs, self.cooling_on)
-                self.operator.update_boundaries(self.base_bcs)
-
-        qh_vol = (self.cfg.coeff_temp * q_avg_W) / self.domain_volume
-        self.T_field = self.operator.step_theta(self.T_field, qh_vol, dt_macro, theta=self.cfg.theta)
-
-        t_min = float(np.min(self.T_field))
-        t_max = float(np.max(self.T_field))
-        t_avg = float(np.sum(self.weights * self.T_field))
-        t_std = float(np.sqrt(np.sum(self.weights * (self.T_field - t_avg) ** 2)))
-
-        self.t_history.append(float(t_now))
-        self.stats['min'].append(t_min)
-        self.stats['max'].append(t_max)
-        self.stats['avg'].append(t_avg)
-        self.stats['std'].append(t_std)
-        self.q_history.append(float(q_avg_W))
-        self.cool_history.append(1 if self.cooling_on else 0)
-
-        if (t_now - self._last_snap_t) >= self.cfg.snapshot_interval - 1e-9:
-            self._last_snap_t = float(t_now)
-            self.t_snapshots.append(float(t_now))
-            self.T_snapshots.append(self.T_field.copy())
-            if len(self.T_snapshots) > self.cfg.max_snapshots:
-                # Keep first, last, and evenly thinned interior snapshots
-                keep_idx = np.linspace(0, len(self.T_snapshots) - 1, self.cfg.max_snapshots, dtype=int)
-                keep_idx = sorted(set(keep_idx.tolist()))
-                self.t_snapshots = [self.t_snapshots[i] for i in keep_idx]
-                self.T_snapshots = [self.T_snapshots[i] for i in keep_idx]
-
-    def step(self, q_tot: float, dt: float, t_now: float) -> Tuple[float, bool]:
-        if dt > 0.0:
-            self._q_energy_accum += float(q_tot) * float(dt)
-            self._dt_accum += float(dt)
-            self._last_t = float(t_now)
-            if self._dt_accum >= self.cfg.dt_th - 1e-9:
-                q_avg = self._q_energy_accum / self._dt_accum
-                self._advance_fvm(q_avg, self._dt_accum, t_now)
-                self._dt_accum = 0.0
-                self._q_energy_accum = 0.0
-        return self._read_sensor(self.cfg.feedback_sensor), self.cooling_on
-
-    def finalize(self) -> Dict[str, Any]:
-        # Flush any remaining accumulated sub-macro step
-        if self._dt_accum > 1e-9:
-            q_avg = self._q_energy_accum / self._dt_accum
-            self._advance_fvm(q_avg, self._dt_accum, self._last_t)
-            self._dt_accum = 0.0
-            self._q_energy_accum = 0.0
-        # Ensure final frame is always in snapshots
-        if len(self.t_snapshots) == 0 or abs(self.t_snapshots[-1] - self.t_history[-1]) > 1e-6:
-            self.t_snapshots.append(float(self.t_history[-1]))
-            self.T_snapshots.append(self.T_field.copy())
-
-        return {
-            'thermal_dim': '3D',
-            'mesh': self.mesh,
-            'material_props': dict(self.material_props),
-            'boundary_conditions': {k: dict(v) for k, v in self.base_bcs.items()},
-            'time_history': list(self.t_history),
-            'stats': self.stats,
-            'q_history': list(self.q_history),
-            'cool_history': list(self.cool_history),
-            't_snapshots': list(self.t_snapshots),
-            'T_snapshots': self.T_snapshots,
-            'T_final': self.T_field.copy(),
-        }
+_SAFE_MATH_NS = {
+    'sin': math.sin, 'cos': math.cos, 'tan': math.tan,
+    'exp': math.exp, 'log': math.log, 'log10': math.log10,
+    'sqrt': math.sqrt, 'abs': abs, 'min': min, 'max': max,
+    'pi': math.pi, 'e': math.e,
+}
 
 
-# ==============================================================================
-# 4. Standalone 3D FVM Simulation (External Power Table / Constant / Function)
-# ==============================================================================
+def make_safe_expr_func(expr_str: str, var_name: str) -> Callable[[float], float]:
+    """Compile a restricted mathematical expression of a single variable ('t' or 'T')."""
+    code = compile(expr_str.strip(), '<fvm_heat_expr>', 'eval')
+    def _eval(val: float) -> float:
+        ns = dict(_SAFE_MATH_NS)
+        ns[var_name] = float(val)
+        return float(eval(code, {'__builtins__': {}}, ns))
+    # Validate immediately at 25.0
+    _eval(25.0)
+    return _eval
+
 
 def load_power_table(file_path: str, sheet_name: str = 'Sheet1',
                      time_col: str = 'Time', power_col: str = 'Power') -> Tuple[np.ndarray, np.ndarray]:
@@ -657,21 +473,22 @@ def load_power_table(file_path: str, sheet_name: str = 'Sheet1',
     return t_arr[order], p_arr[order]
 
 
-def run_fvm3d_standalone(
+def run_fvm3d_simulation(
     fvm_cfg: FVM3DConfig,
-    total_time: float,
-    qh_type: str = 'constant',
+    qh_type: str = 'table',
     qh_const_W: float = 120.0,
     power_table: Optional[Tuple[np.ndarray, np.ndarray]] = None,
-    adaptive_dt: bool = False,
-    dt_initial: float = 1.0,
+    time_expr: str = '120 + 30 * sin(pi * t / 100)',
+    temp_expr: str = '120 * (1 + 0.001 * (T - 25))',
     progress_cb: Optional[Callable[[str], None]] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Dict[str, Any]:
     """
-    Run standalone 3D FVM transient heat conduction (no electrochemical model).
-    Supports qh_type in ('constant', 'table').
-    Pure function: never mutates input dicts.
+    Run 3D FVM transient heat conduction supporting all 4 heat source modes:
+      - 'table': Time-Power table linear interpolation (with linear extrapolation)
+      - 'constant': Constant total heat power Qh (W)
+      - 'time_func': Time-dependent expression Qh(t) (W)
+      - 'temp_func': Temperature-dependent expression Qh(T_avg) (W) with predictor-corrector
     """
     t0 = time.perf_counter()
     mesh = generate_fvm_mesh(
@@ -686,10 +503,13 @@ def run_fvm3d_standalone(
     }
     bcs = {k: dict(v) for k, v in fvm_cfg.boundary_conditions.items()}
 
+    time_fn = make_safe_expr_func(time_expr, 't') if qh_type == 'time_func' else None
+    temp_fn = make_safe_expr_func(temp_expr, 'T') if qh_type == 'temp_func' else None
+
     if progress_cb:
         progress_cb(
             f"[3D FVM] 网格 {fvm_cfg.nx}x{fvm_cfg.ny}x{fvm_cfg.nz} ({mesh['n_cells']} 单元), "
-            f"求解器={fvm_cfg.solver_mode}, 热源={qh_type}, 总时长={total_time:.1f}s"
+            f"求解器={fvm_cfg.solver_mode}, 热源={qh_type}, 总时长={fvm_cfg.total_time:.1f}s"
         )
 
     op = FVM3DOperator(
@@ -699,10 +519,9 @@ def run_fvm3d_standalone(
         solver_mode=fvm_cfg.solver_mode,
     )
 
-    def eval_power_W(t_val: float) -> float:
+    def eval_power_W(t_val: float, T_vec: np.ndarray) -> float:
         if qh_type == 'table' and power_table is not None:
             t_tab, p_tab = power_table
-            # Match scipy interp1d linear extrapolation behavior
             if t_val <= t_tab[0]:
                 if len(t_tab) >= 2 and t_tab[1] != t_tab[0]:
                     return float(p_tab[0] + (p_tab[1] - p_tab[0]) * (t_val - t_tab[0]) / (t_tab[1] - t_tab[0]))
@@ -712,14 +531,19 @@ def run_fvm3d_standalone(
                     return float(p_tab[-1] + (p_tab[-1] - p_tab[-2]) * (t_val - t_tab[-1]) / (t_tab[-1] - t_tab[-2]))
                 return float(p_tab[-1])
             return float(np.interp(t_val, t_tab, p_tab))
+        elif qh_type == 'time_func' and time_fn is not None:
+            return time_fn(t_val)
+        elif qh_type == 'temp_func' and temp_fn is not None:
+            return temp_fn(float(np.sum(weights * T_vec)))
         return float(qh_const_W)
 
     T_cur = np.full(mesh['n_cells'], float(fvm_cfg.t_init), dtype=np.float64)
     t_cur = 0.0
-    dt = float(dt_initial if adaptive_dt else fvm_cfg.dt_th)
+    total_time = float(fvm_cfg.total_time)
+    dt = float(fvm_cfg.dt_initial)
 
     time_history = [0.0]
-    q_history = [eval_power_W(0.0)]
+    q_history = [eval_power_W(0.0, T_cur)]
     stats = {
         'min': [float(fvm_cfg.t_init)],
         'max': [float(fvm_cfg.t_init)],
@@ -738,17 +562,30 @@ def run_fvm3d_standalone(
             break
         cur_dt = min(dt, total_time - t_cur)
         t_next = t_cur + cur_dt
-        q_n = eval_power_W(t_cur)
-        q_np1 = eval_power_W(t_next) if qh_type == 'table' else q_n
-        T_new = op.step_theta(
-            T_cur,
-            (fvm_cfg.coeff_temp * q_n) / domain_vol,
-            cur_dt,
-            theta=fvm_cfg.theta,
-            qh_np1=(fvm_cfg.coeff_temp * q_np1) / domain_vol if qh_type == 'table' else None,
-        )
-        if adaptive_dt:
-            dt = adaptive_time_step(T_cur, T_new, dt)
+        q_n = eval_power_W(t_cur, T_cur)
+
+        if qh_type == 'constant':
+            T_new = op.step_theta(T_cur, q_n / domain_vol, cur_dt, theta=fvm_cfg.theta)
+            q_end = q_n
+        elif qh_type in ('table', 'time_func'):
+            q_np1 = eval_power_W(t_next, T_cur)
+            T_new = op.step_theta(T_cur, q_n / domain_vol, cur_dt, theta=fvm_cfg.theta, qh_np1=q_np1 / domain_vol)
+            q_end = q_np1
+        elif qh_type == 'temp_func':
+            T_pred = op.step_theta(T_cur, q_n / domain_vol, cur_dt, theta=fvm_cfg.theta)
+            if fvm_cfg.theta > 0.0:
+                q_np1 = eval_power_W(t_next, T_pred)
+                T_new = op.step_theta(T_cur, q_n / domain_vol, cur_dt, theta=fvm_cfg.theta, qh_np1=q_np1 / domain_vol)
+                q_end = eval_power_W(t_next, T_new)
+            else:
+                T_new = T_pred
+                q_end = eval_power_W(t_next, T_new)
+        else:
+            raise ValueError(f"Unsupported qh_type: {qh_type}")
+
+        if fvm_cfg.adaptive_dt:
+            dt = adaptive_time_step(T_cur, T_new, dt, fvm_cfg.max_error, fvm_cfg.min_dt, fvm_cfg.max_dt)
+
         T_cur = T_new
         t_cur = t_next
         step_cnt += 1
@@ -758,7 +595,7 @@ def run_fvm3d_standalone(
         t_avg = float(np.sum(weights * T_cur))
         t_std = float(np.sqrt(np.sum(weights * (T_cur - t_avg) ** 2)))
         time_history.append(float(t_cur))
-        q_history.append(float(q_np1))
+        q_history.append(float(q_end))
         stats['min'].append(t_min)
         stats['max'].append(t_max)
         stats['avg'].append(t_avg)
@@ -776,7 +613,7 @@ def run_fvm3d_standalone(
         if progress_cb and (step_cnt == 1 or step_cnt % 10 == 0 or t_cur >= total_time - 1e-9):
             progress_cb(
                 f"  [3D FVM 步 {step_cnt}] t={t_cur:.1f}/{total_time:.1f}s | "
-                f"T_min={t_min:.2f}, T_avg={t_avg:.2f}, T_max={t_max:.2f} C | Q={q_np1:.1f} W"
+                f"T_min={t_min:.2f}, T_avg={t_avg:.2f}, T_max={t_max:.2f} °C | Q={q_end:.1f} W"
             )
 
     elapsed = time.perf_counter() - t0
@@ -794,31 +631,60 @@ def run_fvm3d_standalone(
     })
 
     return {
-        'mode': 'fvm3d_standalone',
-        'out_df': stats_df,
-        'summary_df': pd.DataFrame([{
-            'Mode': f'3D_FVM_{qh_type}',
-            'Duration_s': float(time_history[-1]),
-            'Steps': step_cnt,
-            'Init_Avg_T_degC': stats['avg'][0],
-            'Final_Avg_T_degC': stats['avg'][-1],
-            'Max_T_degC': float(max(stats['max'])),
-            'Min_T_degC': float(min(stats['min'])),
-            'Final_DeltaT_degC': stats['max'][-1] - stats['min'][-1],
-            'Elapsed_s': elapsed,
-        }]),
+        'mode': 'fvm3d',
+        'qh_type': qh_type,
+        'stats_df': stats_df,
         'elapsed': elapsed,
+        'steps': step_cnt,
         'thermal': {
-            'thermal_dim': '3D',
             'mesh': mesh,
             'material_props': mat_props,
             'boundary_conditions': bcs,
             'time_history': time_history,
             'stats': stats,
             'q_history': q_history,
-            'cool_history': [0] * len(time_history),
             't_snapshots': t_snapshots,
             'T_snapshots': T_snapshots,
             'T_final': T_cur.copy(),
         },
     }
+
+
+def generate_fvm3d_markdown_report(res: Dict[str, Any], save_path: str):
+    """Export a Markdown analysis report matching FVM_Thermal_OP_TPower."""
+    thermal = res['thermal']
+    mesh = thermal['mesh']
+    stats = thermal['stats']
+    t_hist = thermal['time_history']
+    T_final = thermal['T_final']
+    centers = mesh['cell_centers']
+    hot_idx = int(np.argmax(T_final))
+    cold_idx = int(np.argmin(T_final))
+    init_dt = (t_hist[1] - t_hist[0]) if len(t_hist) > 1 else 0.0
+
+    report = f"""# 3D FVM 瞬态导热仿真分析报告
+
+## 计算参数
+- 离散方法: 三维单元中心有限体积法 (7点模板)
+- 网格划分: {mesh['nx']} x {mesh['ny']} x {mesh['nz']} ({mesh['n_cells']} 个控制体)
+- 热源模式: {res.get('qh_type', 'table')}
+- 总计算时长: {t_hist[-1]:.2f} s
+- 初始步长: {init_dt:.2f} s
+- 总计算步数: {len(t_hist) - 1}
+
+## 温度统计结果 (控制体中心)
+- 初始平均温度: {stats['avg'][0]:.2f} °C
+- 末态平均温度: {stats['avg'][-1]:.2f} °C
+- 全程最高温度: {max(stats['max']):.2f} °C
+- 全程最低温度: {min(stats['min']):.2f} °C
+- 末态最大温差: {stats['max'][-1] - stats['min'][-1]:.2f} °C
+
+## 热点与冷点定位
+- 热点单元中心坐标: ({centers[hot_idx, 0]:.4f}, {centers[hot_idx, 1]:.4f}, {centers[hot_idx, 2]:.4f}) m，温度: {np.max(T_final):.2f} °C
+- 冷点单元中心坐标: ({centers[cold_idx, 0]:.4f}, {centers[cold_idx, 1]:.4f}, {centers[cold_idx, 2]:.4f}) m，温度: {np.min(T_final):.2f} °C
+
+## 计算性能
+- 总计算耗时: {res['elapsed']:.2f} s
+"""
+    with open(save_path, 'w', encoding='utf-8') as f:
+        f.write(report)
