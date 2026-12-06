@@ -11,6 +11,8 @@ Directly integrates FVM_Thermal_OP_TPower into DataPlot:
 
 import os
 import time
+import shutil
+import subprocess
 import numpy as np
 import pandas as pd
 
@@ -18,17 +20,17 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
     QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox,
     QTableWidget, QTableWidgetItem, QHeaderView, QFileDialog,
-    QMessageBox, QSlider, QSizePolicy
+    QMessageBox, QSlider, QSizePolicy, QApplication
 )
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
 
 from DataPlot_fvm3d_engine import (
     FVM3DConfig, HAS_SCIPY_SPARSE,
     load_power_table, run_fvm3d_simulation, generate_fvm3d_markdown_report
 )
 from DataPlot_fvm3d_post import (
-    render_3d_overview_on_fig, render_cae_3d_cutaway_on_fig,
-    render_6_surfaces_on_fig, export_vtk_structured_grid
+    render_temp_power_and_dt_curves_on_fig, render_3d_solid_only_on_fig,
+    render_cae_3d_cutaway_on_fig, render_6_surfaces_on_fig, export_vtk_structured_grid
 )
 
 
@@ -83,6 +85,12 @@ class FVM3DMixin:
     def _build_fvm3d_panel(self) -> QWidget:
         self.fvm3d_worker = None
         self.fvm3d_last_result = None
+        self._fvm3d_cursor_state = None
+        self._fvm3d_cursor_dragging = False
+        self._fvm3d_mpl_cids = []
+        self._fvm3d_play_timer = QTimer(self)
+        self._fvm3d_play_timer.setInterval(320)
+        self._fvm3d_play_timer.timeout.connect(self._on_fvm3d_play_tick)
         self.fvm3d_cmap_options = [
             "jet", "turbo", "coolwarm", "inferno", "plasma", "viridis",
             "magma", "cividis", "hot", "afmhot", "RdYlBu_r", "Spectral_r",
@@ -100,7 +108,7 @@ class FVM3DMixin:
         btn_grid = QGridLayout()
         btn_grid.setSpacing(6)
 
-        self.fvm3d_run_btn = QPushButton("开始 3D FVM 瞬态导热仿真")
+        self.fvm3d_run_btn = QPushButton("开始计算")
         self.fvm3d_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold; padding: 6px;")
         self.fvm3d_run_btn.clicked.connect(self.start_fvm3d_sim)
         btn_grid.addWidget(self.fvm3d_run_btn, 0, 0)
@@ -111,13 +119,13 @@ class FVM3DMixin:
         self.fvm3d_stop_btn.clicked.connect(self.stop_fvm3d_sim)
         btn_grid.addWidget(self.fvm3d_stop_btn, 0, 1)
 
-        self.fvm3d_export_excel_btn = QPushButton("导出统计数据 (Excel)")
+        self.fvm3d_export_excel_btn = QPushButton("保存数据(XLSX)")
         self.fvm3d_export_excel_btn.setEnabled(False)
         self.fvm3d_export_excel_btn.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 5px;")
         self.fvm3d_export_excel_btn.clicked.connect(self.export_fvm3d_excel)
         btn_grid.addWidget(self.fvm3d_export_excel_btn, 1, 0)
 
-        self.fvm3d_export_vtk_btn = QPushButton("导出 3D 温度场 (VTK)")
+        self.fvm3d_export_vtk_btn = QPushButton("保存数据(VTK)")
         self.fvm3d_export_vtk_btn.setEnabled(False)
         self.fvm3d_export_vtk_btn.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold; padding: 5px;")
         self.fvm3d_export_vtk_btn.clicked.connect(self.export_fvm3d_vtk)
@@ -128,7 +136,7 @@ class FVM3DMixin:
         # ------------------------------------------------------------------
         # 1. Heat Source Configuration (All 4 Modes)
         # ------------------------------------------------------------------
-        q_box = QGroupBox("产热功率热源配置")
+        q_box = QGroupBox("产热功率")
         qg = QGridLayout(q_box)
         qg.setContentsMargins(6, 6, 6, 6)
         qg.setHorizontalSpacing(6)
@@ -137,11 +145,12 @@ class FVM3DMixin:
         qg.addWidget(QLabel("热源模式:"), 0, 0)
         self.fvm3d_qtype_combo = QComboBox()
         self.fvm3d_qtype_combo.addItems([
-            "功率表插值 (table: Power.xlsx/.csv)",
-            "恒定总功率 (constant)",
-            "时间函数 Qh(t) (time_func)",
-            "温度函数 Qh(T) (temp_func)"
+            "恒定功率值 (Constant)",
+            "功率时间表 (Time table)",
+            "时间函数式 Qh(t)",
+            "温度函数式 Qh(T)"
         ])
+        self.fvm3d_qtype_combo.setCurrentIndex(0)
         self.fvm3d_qtype_combo.currentIndexChanged.connect(self._on_fvm3d_qtype_changed)
         qg.addWidget(self.fvm3d_qtype_combo, 0, 1, 1, 3)
 
@@ -173,13 +182,13 @@ class FVM3DMixin:
         qg.addWidget(self.fvm3d_pcol_combo, 2, 3)
 
         # Constant power widget
-        self.fvm3d_const_lbl = QLabel("恒定总功率 Qh (W):")
+        self.fvm3d_const_lbl = QLabel("恒定总功率/W:")
         self.fvm3d_const_edit = QLineEdit("120.0")
         qg.addWidget(self.fvm3d_const_lbl, 3, 0)
         qg.addWidget(self.fvm3d_const_edit, 3, 1, 1, 3)
 
         # Expression widget (for time_func or temp_func)
-        self.fvm3d_expr_lbl = QLabel("功率公式 (W):")
+        self.fvm3d_expr_lbl = QLabel("功率公式/W:")
         self.fvm3d_expr_edit = QLineEdit("120 + 30 * sin(pi * t / 100)")
         qg.addWidget(self.fvm3d_expr_lbl, 4, 0)
         qg.addWidget(self.fvm3d_expr_edit, 4, 1, 1, 3)
@@ -189,7 +198,7 @@ class FVM3DMixin:
         # ------------------------------------------------------------------
         # 2. Geometry, Mesh, Material & Solver Controls
         # ------------------------------------------------------------------
-        geo_box = QGroupBox("3D 几何、网格、正交各向异性物性与求解控制")
+        geo_box = QGroupBox("3D 几何、网格、物性、求解控制")
         geo_box.setCheckable(True)
         geo_box.setChecked(True)
         geo_content = QWidget()
@@ -208,22 +217,22 @@ class FVM3DMixin:
 
         self.fvm3d_inputs = {}
         fields = [
-            ("lx", "x 宽度 Lx (m):", "0.160", 0, 0),
-            ("ly", "y 厚度 Ly (m):", "0.020", 0, 2),
-            ("lz", "z 高度 Lz (m):", "0.200", 1, 0),
-            ("t_init", "初始温度 (°C):", "25.0", 1, 2),
-            ("nx", "网格 nx:", "40", 2, 0),
-            ("ny", "网格 ny:", "20", 2, 2),
-            ("nz", "网格 nz:", "40", 3, 0),
-            ("total_time", "总时长 (s):", "600.0", 3, 2),
-            ("kx", "kx (W/mK):", "25.0", 4, 0),
-            ("ky", "ky (W/mK):", "0.99", 4, 2),
-            ("kz", "kz (W/mK):", "25.0", 5, 0),
-            ("rho", "密度 ρ (kg/m3):", "2500.0", 5, 2),
-            ("cp", "比热容 cp (J/kgK):", "1080.0", 6, 0),
-            ("theta", "θ (0.5=CN, 1=BE):", "0.5", 6, 2),
-            ("dt_initial", "时间步长 dt (s):", "5.0", 7, 0),
-            ("snapshot_interval", "3D 快照间隔 (s):", "30.0", 7, 2),
+            ("lx", "X方向宽度/m:", "0.160", 0, 0),
+            ("ly", "Y方向厚度/m:", "0.020", 0, 2),
+            ("lz", "Z方向高度/m:", "0.200", 1, 0),
+            ("t_init", "初始温度/℃:", "25.0", 1, 2),
+            ("nx", "X方向网格数:", "40", 2, 0),
+            ("ny", "Y方向网格数:", "20", 2, 2),
+            ("nz", "Z方向网格数:", "40", 3, 0),
+            ("total_time", "总时长/s:", "600.0", 3, 2),
+            ("kx", "X热导率/(W/m·K):", "25.0", 4, 0),
+            ("ky", "Y热导率/(W/m·K):", "0.99", 4, 2),
+            ("kz", "Z热导率/(W/m·K):", "25.0", 5, 0),
+            ("rho", "密度/(kg/m³):", "2500.0", 5, 2),
+            ("cp", "比热容/(J/kg·K):", "1080.0", 6, 0),
+            ("theta", "时间隐式权重:", "0.5", 6, 2),
+            ("dt_initial", "时间步长/s:", "5.0", 7, 0),
+            ("snapshot_interval", "快照间隔/s:", "30.0", 7, 2),
         ]
         for k, lbl_txt, def_v, r, c in fields:
             gg.addWidget(QLabel(lbl_txt), r, c)
@@ -240,9 +249,9 @@ class FVM3DMixin:
         solver_row.setSpacing(6)
         solver_row.addWidget(QLabel("线性求解器:"))
         self.fvm3d_solver_combo = QComboBox()
-        solver_items = ["纯 NumPy PCG (推荐/零依赖)"]
+        solver_items = ["NumPy PCG"]
         if HAS_SCIPY_SPARSE:
-            solver_items.append("SciPy 稀疏直接求解 (缓存LU)")
+            solver_items.append("SciPy Solver")
         self.fvm3d_solver_combo.addItems(solver_items)
         solver_row.addWidget(self.fvm3d_solver_combo, 1)
 
@@ -260,7 +269,7 @@ class FVM3DMixin:
         # ------------------------------------------------------------------
         # 3. 6-Face Independent Boundary Conditions
         # ------------------------------------------------------------------
-        bc_box = QGroupBox("六表面独立边界条件 (Robin / Dirichlet / Neumann / Adiabatic)")
+        bc_box = QGroupBox("边界条件")
         bc_box.setCheckable(True)
         bc_box.setChecked(True)
         bc_content = QWidget()
@@ -268,27 +277,30 @@ class FVM3DMixin:
         bc_lay.setContentsMargins(0, 4, 0, 0)
 
         self.fvm3d_bc_table = QTableWidget(6, 4)
-        self.fvm3d_bc_table.setHorizontalHeaderLabels(["表面", "边界类型", "h / T_wall / q", "T_inf (°C)"])
+        self.fvm3d_bc_table.setHorizontalHeaderLabels(["表面", "边界类型", "换热/壁温/热流", "环境温度/℃"])
         self.fvm3d_bc_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.fvm3d_bc_table.verticalHeader().setDefaultSectionSize(34)
         self.fvm3d_bc_table.verticalHeader().setMinimumSectionSize(34)
         self.fvm3d_bc_table.setFixedHeight(32 + 6 * 34 + 6)
         default_bcs = [
-            ("bottom", "convection", "300.0", "25.0"),
-            ("top",    "convection", "5.0",   "25.0"),
-            ("left",   "convection", "5.0",   "25.0"),
-            ("right",  "convection", "5.0",   "25.0"),
-            ("front",  "convection", "5.0",   "25.0"),
-            ("back",   "convection", "5.0",   "25.0"),
+            ("Bottom", "Convection", "300.0", "25.0"),
+            ("Top",    "Convection", "5.0",   "25.0"),
+            ("Left",   "Convection", "5.0",   "25.0"),
+            ("Right",  "Convection", "5.0",   "25.0"),
+            ("Front",  "Convection", "5.0",   "25.0"),
+            ("Back",   "Convection", "5.0",   "25.0"),
         ]
         for row, (fname, btype, p1, p2) in enumerate(default_bcs):
             it = QTableWidgetItem(fname)
             it.setFlags(it.flags() & ~Qt.ItemIsEditable)
             self.fvm3d_bc_table.setItem(row, 0, it)
             cb = QComboBox()
-            cb.addItems(["convection", "temperature", "heat_flux", "adiabatic"])
+            cb.addItems(["Convection", "Temperature", "Heat_Flux", "Adiabatic"])
             cb.setCurrentText(btype)
-            cb.setStyleSheet("padding: 1px 6px; min-height: 22px; max-height: 28px;")
+            cb.setStyleSheet(
+                "QComboBox { padding: 1px 6px; min-height: 22px; max-height: 28px; }"
+                "QComboBox QAbstractItemView { min-height: 96px; }"
+            )
             self.fvm3d_bc_table.setCellWidget(row, 1, cb)
             self.fvm3d_bc_table.setItem(row, 2, QTableWidgetItem(p1))
             self.fvm3d_bc_table.setItem(row, 3, QTableWidgetItem(p2))
@@ -303,7 +315,7 @@ class FVM3DMixin:
         # ------------------------------------------------------------------
         # 4. Postprocessing Views, ColorMap & Time Slider
         # ------------------------------------------------------------------
-        post_box = QGroupBox("3D FVM 后处理视图与分析报告")
+        post_box = QGroupBox("3D FVM 后处理")
         pg = QGridLayout(post_box)
         pg.setContentsMargins(6, 6, 6, 6)
         pg.setHorizontalSpacing(6)
@@ -312,34 +324,130 @@ class FVM3DMixin:
         pg.addWidget(QLabel("当前视图:"), 0, 0)
         self.fvm3d_view_combo = QComboBox()
         self.fvm3d_view_combo.addItems([
-            "3D 温度统计与实体云图总览",
-            "3D 实体与内部正交剖切三联图 (CAE)",
-            "3D 六表面温度展开云图 (2x3)",
-            "3D 空间温差演化曲线 (T_max - T_min)"
+            "1D 实体温度曲线",
+            "2D 表面温度云图",
+            "3D 实体温度云图",
+            "3D 实体/正交剖切云图",
         ])
         self.fvm3d_view_combo.currentIndexChanged.connect(self.render_fvm3d_view)
         pg.addWidget(self.fvm3d_view_combo, 0, 1, 1, 3)
 
-        pg.addWidget(QLabel("云图色谱 Map:"), 1, 0)
+        pg.addWidget(QLabel("云图色谱:"), 1, 0)
         self.fvm3d_cmap_combo = QComboBox()
         self.fvm3d_cmap_combo.addItems(self.fvm3d_cmap_options)
         self.fvm3d_cmap_combo.setCurrentText("jet")
         self.fvm3d_cmap_combo.currentIndexChanged.connect(self.render_fvm3d_view)
         pg.addWidget(self.fvm3d_cmap_combo, 1, 1)
 
+        chk_row = QHBoxLayout()
+        chk_row.setSpacing(6)
+        self.fvm3d_show_ticks_chk = QCheckBox("3D刻度数值")
+        self.fvm3d_show_ticks_chk.setChecked(True)
+        self.fvm3d_show_ticks_chk.setToolTip("取消勾选可隐藏 3D 云图坐标轴数值刻度，仅保留 x/y/z 轴标签")
+        self.fvm3d_show_ticks_chk.stateChanged.connect(self.render_fvm3d_view)
+        chk_row.addWidget(self.fvm3d_show_ticks_chk)
+
+        self.fvm3d_show_mesh_chk = QCheckBox("显示网格线")
+        self.fvm3d_show_mesh_chk.setChecked(False)
+        self.fvm3d_show_mesh_chk.setToolTip("默认关闭以显示平滑连续温度云图；勾选后叠加表面网格线")
+        self.fvm3d_show_mesh_chk.stateChanged.connect(self.render_fvm3d_view)
+        chk_row.addWidget(self.fvm3d_show_mesh_chk)
+        pg.addLayout(chk_row, 1, 2, 1, 2)
+
+        # Unified font family & font size controls for all plot text elements + Update button
+        font_fam_row = QHBoxLayout()
+        font_fam_row.setContentsMargins(0, 2, 0, 0)
+        font_fam_row.setSpacing(6)
+        font_fam_row.addWidget(QLabel("统一字体:"))
+        self.fvm3d_font_family_combo = QComboBox()
+        self.fvm3d_font_family_combo.addItems([
+            "Microsoft YaHei",
+            "SimSun",
+            "SimHei",
+            "KaiTi",
+            "FangSong",
+            "Arial",
+            "Times New Roman",
+            "Calibri",
+            "DejaVu Sans",
+        ])
+        self.fvm3d_font_family_combo.setCurrentText("Microsoft YaHei")
+        self.fvm3d_font_family_combo.currentIndexChanged.connect(self.render_fvm3d_view)
+        font_fam_row.addWidget(self.fvm3d_font_family_combo, 1)
+        pg.addLayout(font_fam_row, 2, 0, 1, 4)
+
+        fs_grid = QGridLayout()
+        fs_grid.setContentsMargins(0, 2, 0, 2)
+        fs_grid.setHorizontalSpacing(4)
+        fs_grid.setVerticalSpacing(4)
+
+        fs_grid.addWidget(QLabel("标题字号:"), 0, 0)
+        self.fvm3d_fs_title_edit = QLineEdit("12.0")
+        self.fvm3d_fs_title_edit.returnPressed.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_fs_title_edit, 0, 1)
+
+        fs_grid.addWidget(QLabel("标签字号:"), 0, 2)
+        self.fvm3d_fs_axis_edit = QLineEdit("12.0")
+        self.fvm3d_fs_axis_edit.returnPressed.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_fs_axis_edit, 0, 3)
+
+        fs_grid.addWidget(QLabel("刻度字号:"), 0, 4)
+        self.fvm3d_fs_tick_edit = QLineEdit("12.0")
+        self.fvm3d_fs_tick_edit.returnPressed.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_fs_tick_edit, 0, 5)
+
+        fs_grid.addWidget(QLabel("色标字号:"), 1, 0)
+        self.fvm3d_fs_cbar_edit = QLineEdit("12.5")
+        self.fvm3d_fs_cbar_edit.returnPressed.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_fs_cbar_edit, 1, 1)
+
+        fs_grid.addWidget(QLabel("图例字号:"), 1, 2)
+        self.fvm3d_fs_legend_edit = QLineEdit("12.0")
+        self.fvm3d_fs_legend_edit.returnPressed.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_fs_legend_edit, 1, 3)
+
+        self.fvm3d_update_font_btn = QPushButton("更新")
+        self.fvm3d_update_font_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
+        self.fvm3d_update_font_btn.clicked.connect(self.render_fvm3d_view)
+        fs_grid.addWidget(self.fvm3d_update_font_btn, 1, 4, 1, 2)
+
+        pg.addLayout(fs_grid, 3, 0, 1, 4)
+
         self.fvm3d_snap_lbl = QLabel("时刻: -")
-        pg.addWidget(self.fvm3d_snap_lbl, 1, 2, 1, 2)
+        pg.addWidget(self.fvm3d_snap_lbl, 4, 0, 1, 1)
 
         self.fvm3d_snap_slider = QSlider(Qt.Horizontal)
         self.fvm3d_snap_slider.setRange(0, 0)
         self.fvm3d_snap_slider.setEnabled(False)
         self.fvm3d_snap_slider.valueChanged.connect(self._on_fvm3d_snap_changed)
-        pg.addWidget(self.fvm3d_snap_slider, 2, 0, 1, 4)
+        pg.addWidget(self.fvm3d_snap_slider, 4, 1, 1, 3)
 
-        self.fvm3d_report_btn = QPushButton("导出分析报告 (Markdown)")
+        # Playback & animation export controls
+        play_lay = QHBoxLayout()
+        play_lay.setSpacing(5)
+        self.fvm3d_play_btn = QPushButton("播放")
+        self.fvm3d_play_btn.setEnabled(False)
+        self.fvm3d_play_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
+        self.fvm3d_play_btn.clicked.connect(self.start_fvm3d_playback)
+        play_lay.addWidget(self.fvm3d_play_btn)
+
+        self.fvm3d_pause_btn = QPushButton("停止")
+        self.fvm3d_pause_btn.setEnabled(False)
+        self.fvm3d_pause_btn.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold;")
+        self.fvm3d_pause_btn.clicked.connect(self.stop_fvm3d_playback)
+        play_lay.addWidget(self.fvm3d_pause_btn)
+
+        self.fvm3d_export_video_btn = QPushButton("保存动画 (MP4/GIF)")
+        self.fvm3d_export_video_btn.setEnabled(False)
+        self.fvm3d_export_video_btn.setStyleSheet("background-color: #0f766e; color: white; font-weight: bold;")
+        self.fvm3d_export_video_btn.clicked.connect(self.export_fvm3d_animation)
+        play_lay.addWidget(self.fvm3d_export_video_btn, 1)
+        pg.addLayout(play_lay, 5, 0, 1, 4)
+
+        self.fvm3d_report_btn = QPushButton("保存报告")
         self.fvm3d_report_btn.setEnabled(False)
         self.fvm3d_report_btn.clicked.connect(self.export_fvm3d_report)
-        pg.addWidget(self.fvm3d_report_btn, 3, 0, 1, 4)
+        pg.addWidget(self.fvm3d_report_btn, 6, 0, 1, 4)
 
         main_lay.addWidget(post_box)
 
@@ -351,8 +459,8 @@ class FVM3DMixin:
     # ------------------------------------------------------------------
     def _on_fvm3d_qtype_changed(self):
         idx = self.fvm3d_qtype_combo.currentIndex()
-        is_table = (idx == 0)
-        is_const = (idx == 1)
+        is_const = (idx == 0)
+        is_table = (idx == 1)
         is_expr = (idx in (2, 3))
 
         for w in (self.fvm3d_tbl_lbl, self.fvm3d_pwr_file_edit, self.fvm3d_pwr_browse_btn,
@@ -424,8 +532,8 @@ class FVM3DMixin:
             it0 = self.fvm3d_bc_table.item(r, 0)
             it2 = self.fvm3d_bc_table.item(r, 2)
             it3 = self.fvm3d_bc_table.item(r, 3)
-            fname = it0.text().strip() if it0 else ""
-            btype = self.fvm3d_bc_table.cellWidget(r, 1).currentText().strip()
+            fname = it0.text().strip().lower() if it0 else ""
+            btype = self.fvm3d_bc_table.cellWidget(r, 1).currentText().strip().lower()
             p1 = float((it2.text().strip() if it2 else "") or "0.0")
             p2 = float((it3.text().strip() if it3 else "") or "25.0")
             if btype == 'convection':
@@ -464,8 +572,9 @@ class FVM3DMixin:
     # Start / Stop / Finish Handlers
     # ------------------------------------------------------------------
     def start_fvm3d_sim(self):
+        self.stop_fvm3d_playback()
         try:
-            qmap = {0: 'table', 1: 'constant', 2: 'time_func', 3: 'temp_func'}
+            qmap = {0: 'constant', 1: 'table', 2: 'time_func', 3: 'temp_func'}
             qh_type = qmap[self.fvm3d_qtype_combo.currentIndex()]
             pwr_file = self.fvm3d_pwr_file_edit.text().strip()
             if qh_type == 'table' and (not pwr_file or not os.path.exists(pwr_file)):
@@ -538,6 +647,10 @@ class FVM3DMixin:
         self.fvm3d_snap_slider.setEnabled(n_snaps > 1)
         self.fvm3d_snap_slider.blockSignals(False)
         self.fvm3d_snap_lbl.setText(f"时刻: {t_snaps[-1]:.1f} s ({n_snaps}帧)")
+        can_play = n_snaps > 1
+        self.fvm3d_play_btn.setEnabled(can_play)
+        self.fvm3d_pause_btn.setEnabled(False)
+        self.fvm3d_export_video_btn.setEnabled(can_play)
 
         self.render_fvm3d_view()
 
@@ -547,8 +660,136 @@ class FVM3DMixin:
         t_snaps = self.fvm3d_last_result['thermal']['t_snapshots']
         if 0 <= idx < len(t_snaps):
             self.fvm3d_snap_lbl.setText(f"时刻: {t_snaps[idx]:.1f} s ({idx + 1}/{len(t_snaps)})")
-        if self.fvm3d_view_combo.currentIndex() in (0, 1, 2):
+            if self.fvm3d_view_combo.currentIndex() == 0 and self._fvm3d_cursor_state is not None:
+                self._update_fvm3d_1d_cursor_at(float(t_snaps[idx]))
+                return
+        if self.fvm3d_view_combo.currentIndex() in (0, 1, 2, 3):
             self.render_fvm3d_view()
+
+    # ------------------------------------------------------------------
+    # Playback & Interactive 1D Cursor Handlers
+    # ------------------------------------------------------------------
+    def start_fvm3d_playback(self):
+        if not self.fvm3d_last_result:
+            return
+        if self.fvm3d_snap_slider.maximum() <= 0:
+            return
+        self.fvm3d_play_btn.setEnabled(False)
+        self.fvm3d_pause_btn.setEnabled(True)
+        self._fvm3d_play_timer.start()
+
+    def stop_fvm3d_playback(self):
+        if self._fvm3d_play_timer.isActive():
+            self._fvm3d_play_timer.stop()
+        can_play = bool(self.fvm3d_last_result and self.fvm3d_snap_slider.maximum() > 0)
+        self.fvm3d_play_btn.setEnabled(can_play)
+        self.fvm3d_pause_btn.setEnabled(False)
+
+    def _on_fvm3d_play_tick(self):
+        if not self.fvm3d_last_result:
+            self.stop_fvm3d_playback()
+            return
+        max_idx = self.fvm3d_snap_slider.maximum()
+        if max_idx <= 0:
+            self.stop_fvm3d_playback()
+            return
+        nxt = self.fvm3d_snap_slider.value() + 1
+        if nxt > max_idx:
+            nxt = 0
+        self.fvm3d_snap_slider.setValue(nxt)
+
+    def _unbind_fvm3d_cursor_events(self):
+        if hasattr(self, 'canvas') and self._fvm3d_mpl_cids:
+            for cid in self._fvm3d_mpl_cids:
+                try:
+                    self.canvas.mpl_disconnect(cid)
+                except Exception:
+                    pass
+        self._fvm3d_mpl_cids = []
+        self._fvm3d_cursor_dragging = False
+        self._fvm3d_cursor_state = None
+
+    def _bind_fvm3d_cursor_events(self, state: dict):
+        self._unbind_fvm3d_cursor_events()
+        self._fvm3d_cursor_state = state
+        if not hasattr(self, 'canvas'):
+            return
+        self._fvm3d_mpl_cids = [
+            self.canvas.mpl_connect('button_press_event', self._on_fvm3d_cursor_press),
+            self.canvas.mpl_connect('motion_notify_event', self._on_fvm3d_cursor_motion),
+            self.canvas.mpl_connect('button_release_event', self._on_fvm3d_cursor_release),
+        ]
+
+    def _update_fvm3d_1d_cursor_at(self, t_val: float):
+        st = self._fvm3d_cursor_state
+        if not st:
+            return
+        t_hist = st['t_hist']
+        t_sel = float(np.clip(t_val, t_hist[0], t_hist[-1]))
+        st['vline1'].set_xdata([t_sel, t_sel])
+        st['vline2'].set_xdata([t_sel, t_sel])
+
+        v_tmax = float(np.interp(t_sel, t_hist, st['t_max']))
+        v_tavg = float(np.interp(t_sel, t_hist, st['t_avg']))
+        v_tmin = float(np.interp(t_sel, t_hist, st['t_min']))
+        v_dt = float(np.interp(t_sel, t_hist, st['dt']))
+        v_std = float(np.interp(t_sel, t_hist, st['std']))
+
+        labels1 = [
+            f'最高温 T_max: {v_tmax:.2f} ℃',
+            f'体积均温 T_avg: {v_tavg:.2f} ℃',
+            f'最低温 T_min: {v_tmin:.2f} ℃',
+        ]
+        if st['q'] is not None:
+            v_q = float(np.interp(t_sel, t_hist, st['q']))
+            labels1.append(f'总产热功率 Q: {v_q:.1f} W')
+        for txt_obj, new_lbl in zip(st['leg1'].get_texts(), labels1):
+            txt_obj.set_text(new_lbl)
+        st['leg1'].set_title(f't = {t_sel:.1f} s')
+
+        labels2 = [
+            f'最大温差 ΔT: {v_dt:.2f} ℃ (峰值 {np.max(st["dt"]):.2f} ℃)',
+            f'温度标准差 σ_T: {v_std:.2f} ℃',
+        ]
+        for txt_obj, new_lbl in zip(st['leg2'].get_texts(), labels2):
+            txt_obj.set_text(new_lbl)
+        st['leg2'].set_title(f't = {t_sel:.1f} s')
+
+        self.canvas.draw_idle()
+
+    def _on_fvm3d_cursor_press(self, event):
+        st = self._fvm3d_cursor_state
+        if not st or event.button != 1 or event.xdata is None:
+            return
+        if event.inaxes in (st['ax1'], st['ax1r'], st['ax2']):
+            self._fvm3d_cursor_dragging = True
+            self._update_fvm3d_1d_cursor_at(event.xdata)
+
+    def _on_fvm3d_cursor_motion(self, event):
+        if not self._fvm3d_cursor_dragging or event.xdata is None:
+            return
+        st = self._fvm3d_cursor_state
+        if st and event.inaxes in (st['ax1'], st['ax1r'], st['ax2']):
+            self._update_fvm3d_1d_cursor_at(event.xdata)
+
+    def _on_fvm3d_cursor_release(self, event):
+        self._fvm3d_cursor_dragging = False
+
+    def _get_fvm3d_font_cfg(self) -> dict:
+        def _parse_fs(edit, default, lo=5.0, hi=28.0):
+            try:
+                return float(np.clip(float(edit.text().strip()), lo, hi))
+            except Exception:
+                return default
+        family = self.fvm3d_font_family_combo.currentText() if hasattr(self, 'fvm3d_font_family_combo') else 'Microsoft YaHei'
+        return {
+            'title': _parse_fs(self.fvm3d_fs_title_edit, 12.0),
+            'axis_label': _parse_fs(self.fvm3d_fs_axis_edit, 12.0),
+            'tick': _parse_fs(self.fvm3d_fs_tick_edit, 12.0),
+            'cbar': _parse_fs(self.fvm3d_fs_cbar_edit, 12.5),
+            'legend': _parse_fs(self.fvm3d_fs_legend_edit, 12.0),
+            'family': family,
+        }
 
     # ------------------------------------------------------------------
     # Visualization & Export
@@ -560,29 +801,122 @@ class FVM3DMixin:
         view_idx = self.fvm3d_view_combo.currentIndex()
         cmap_name = self.fvm3d_cmap_combo.currentText()
         snap_idx = self.fvm3d_snap_slider.value() if self.fvm3d_snap_slider.isEnabled() else -1
+        show_ticks = self.fvm3d_show_ticks_chk.isChecked() if hasattr(self, 'fvm3d_show_ticks_chk') else True
+        show_mesh = self.fvm3d_show_mesh_chk.isChecked() if hasattr(self, 'fvm3d_show_mesh_chk') else False
+        font_cfg = self._get_fvm3d_font_cfg()
+
+        self._unbind_fvm3d_cursor_events()
 
         if view_idx == 0:
-            render_3d_overview_on_fig(self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name)
+            state = render_temp_power_and_dt_curves_on_fig(self.fig, thermal, snap_idx=snap_idx, font_cfg=font_cfg)
+            self._bind_fvm3d_cursor_events(state)
         elif view_idx == 1:
-            render_cae_3d_cutaway_on_fig(self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name)
+            render_6_surfaces_on_fig(
+                self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name, font_cfg=font_cfg
+            )
         elif view_idx == 2:
-            render_6_surfaces_on_fig(self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name)
+            render_3d_solid_only_on_fig(
+                self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name,
+                show_3d_ticks=show_ticks, show_mesh_edges=show_mesh, font_cfg=font_cfg
+            )
         elif view_idx == 3:
-            self.fig.clf()
-            ax = self.fig.add_subplot(111)
-            t = thermal['time_history']
-            st = thermal['stats']
-            dt_arr = np.array(st['max']) - np.array(st['min'])
-            ax.plot(t, dt_arr, color='#dc2626', lw=2.2, label=f'全域最大温差 ΔT = T_max - T_min (峰值={np.max(dt_arr):.2f}°C)')
-            ax.plot(t, st['std'], color='#2563eb', lw=1.8, linestyle='--', label='体积加权温度标准差 σ_T')
-            ax.set_title('3D 电芯空间温差与温度均匀性演化', fontsize=13, fontweight='bold')
-            ax.set_xlabel('时间 Time (s)', fontsize=11)
-            ax.set_ylabel('温差 (°C)', fontsize=11)
-            ax.legend(loc='best', fontsize=10)
-            ax.grid(True, linestyle='--', alpha=0.5)
-            self.fig.tight_layout()
+            render_cae_3d_cutaway_on_fig(
+                self.fig, thermal, snap_idx=snap_idx, cmap_name=cmap_name,
+                show_3d_ticks=show_ticks, show_mesh_edges=show_mesh, font_cfg=font_cfg
+            )
 
         self.canvas.draw_idle()
+
+    def export_fvm3d_animation(self):
+        if not self.fvm3d_last_result:
+            return
+        self.stop_fvm3d_playback()
+        thermal = self.fvm3d_last_result['thermal']
+        n_frames = len(thermal['t_snapshots'])
+        if n_frames < 2:
+            QMessageBox.warning(self, "提示", "当前快照帧数少于 2 帧，无法导出动画。")
+            return
+
+        default_name = f"FVM3D_Animation_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "保存 3D FVM 瞬态动画", default_name,
+            "MP4 视频 (*.mp4);;GIF 动图 (*.gif)"
+        )
+        if not path:
+            return
+
+        ext = os.path.splitext(path)[1].lower()
+        fps = 4
+        frames_rgb = []
+        orig_idx = self.fvm3d_snap_slider.value()
+        self.fvm3d_export_video_btn.setEnabled(False)
+        self.fvm3d_play_btn.setEnabled(False)
+        try:
+            self.update_status(f"正在渲染动画帧 (共 {n_frames} 帧)...")
+            for i in range(n_frames):
+                self.fvm3d_snap_slider.blockSignals(True)
+                self.fvm3d_snap_slider.setValue(i)
+                self.fvm3d_snap_slider.blockSignals(False)
+                self.render_fvm3d_view()
+                self.canvas.draw()
+                QApplication.processEvents()
+                w, h = self.canvas.get_width_height()
+                rgba = np.frombuffer(self.canvas.buffer_rgba(), dtype=np.uint8).reshape((h, w, 4))
+                frames_rgb.append(rgba[:, :, :3].copy())
+
+            if ext == ".gif":
+                from PIL import Image
+                pil_frames = [Image.fromarray(fr) for fr in frames_rgb]
+                pil_frames[0].save(
+                    path, save_all=True, append_images=pil_frames[1:],
+                    duration=int(1000 / fps), loop=0
+                )
+            else:
+                ffmpeg_exe = shutil.which("ffmpeg")
+                h, w, _ = frames_rgb[0].shape
+                w_even, h_even = w - (w % 2), h - (h % 2)
+                if ffmpeg_exe:
+                    cmd = [
+                        ffmpeg_exe, "-y",
+                        "-f", "rawvideo", "-vcodec", "rawvideo",
+                        "-s", f"{w_even}x{h_even}", "-pix_fmt", "rgb24",
+                        "-r", str(fps), "-i", "-",
+                        "-an", "-vcodec", "libx264", "-pix_fmt", "yuv420p",
+                        path
+                    ]
+                    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    for fr in frames_rgb:
+                        proc.stdin.write(fr[:h_even, :w_even, :].tobytes())
+                    proc.stdin.close()
+                    _, err = proc.communicate()
+                    if proc.returncode != 0:
+                        raise RuntimeError(err.decode("utf-8", errors="replace"))
+                else:
+                    try:
+                        import cv2
+                        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+                        vw = cv2.VideoWriter(path, fourcc, fps, (w_even, h_even))
+                        for fr in frames_rgb:
+                            vw.write(cv2.cvtColor(fr[:h_even, :w_even, :], cv2.COLOR_RGB2BGR))
+                        vw.release()
+                    except ImportError:
+                        raise RuntimeError("系统未检测到 ffmpeg，建议选择保存为 GIF 动图 (.gif) 或安装 ffmpeg。")
+
+            self.update_status(f"[导出成功] 动画已保存至: {path}")
+            QMessageBox.information(self, "导出成功", f"动画已成功保存至:\n{path}")
+        except Exception as e:
+            QMessageBox.critical(self, "导出失败", f"保存动画失败:\n{str(e)}")
+        finally:
+            self.fvm3d_snap_slider.blockSignals(True)
+            self.fvm3d_snap_slider.setValue(orig_idx)
+            self.fvm3d_snap_slider.blockSignals(False)
+            t_snaps = thermal['t_snapshots']
+            if 0 <= orig_idx < len(t_snaps):
+                self.fvm3d_snap_lbl.setText(f"时刻: {t_snaps[orig_idx]:.1f} s ({orig_idx + 1}/{len(t_snaps)})")
+            self.render_fvm3d_view()
+            can_play = n_frames > 1
+            self.fvm3d_export_video_btn.setEnabled(can_play)
+            self.fvm3d_play_btn.setEnabled(can_play)
 
     def export_fvm3d_excel(self):
         if not self.fvm3d_last_result:

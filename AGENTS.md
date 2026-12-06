@@ -103,6 +103,10 @@ python Publish_GitHub_Release.py --build -v vX.Y.Z -m "版本说明信息"
 
 详细更新日志见 [CHANGELOG.md](file:///e:/Antigravity/DataPlot/DataPlot_QT/CHANGELOG.md)。
 
+- **v2.2.0 (2026-12-06)**：
+  - 新增纯 NumPy 全温域 Peukert-Arrhenius 电池放电容量建模与预测模块（`DataPlot_peukert_engine.py`、`DataPlot_peukert_gui.py`、`Peukert_Eq.svg`）；
+  - 重构 3D FVM 后处理 4 大视图，新增色标 $T_{\max}/T_{\min}/\Delta T$ 集成、1D 拖动时间游标（固定图例位置）、快照播放与 MP4/GIF 导出、统一字体选择与 5 项独立字号控制，默认首选恒定功率模式；
+  - 统一所有仿真模块参数标签为“名称/单位”格式，更新中英文 README 与 Peukert 指南及最新截图。
 - **v2.1.1 (2026-12-03)**：
   - 修复 GENERAL 模式图例截断（`-1.0mΩ` 后缀保留）；
   - 修复 3D FVM 几何输入栏两列宽度对齐与六表面边界条件表格行高重叠；

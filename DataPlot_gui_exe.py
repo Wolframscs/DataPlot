@@ -36,6 +36,7 @@ cmd = [
     '--hidden-import=fastexcel',
     '--hidden-import=xlsxwriter',
     '--hidden-import=PySide6',
+    '--hidden-import=PySide6.QtSvg',
     '--hidden-import=scipy',
     '--hidden-import=scipy.signal',
     '--hidden-import=scipy.interpolate',
@@ -48,6 +49,8 @@ cmd = [
     '--hidden-import=DataPlot_fvm3d_engine',
     '--hidden-import=DataPlot_fvm3d_post',
     '--hidden-import=DataPlot_fvm3d_gui',
+    '--hidden-import=DataPlot_peukert_engine',
+    '--hidden-import=DataPlot_peukert_gui',
     '--collect-all=openpyxl',
     '--optimize=2',
     '--noconsole',
@@ -86,5 +89,8 @@ cmd.append('--noupx')
 if os.path.exists('icon.ico'):
     cmd.append('--icon=icon.ico')
     cmd.append('--add-data=icon.ico;.')
+
+if os.path.exists('Peukert_Eq.svg'):
+    cmd.append('--add-data=Peukert_Eq.svg;.')
 
 PyInstaller.__main__.run(cmd) 

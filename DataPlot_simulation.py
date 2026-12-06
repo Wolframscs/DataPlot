@@ -492,7 +492,8 @@ class SimulationMixin:
             "1D 热失控仿真计算 (1D TR Simulation)",
             "1D 热失控动力学参数辨识 (1D TR Multi-Reaction )",
             "ARC 热失控动力学参数辨识 (ARC 1-Equation )",
-            "3D 瞬态导热仿真 (3D FVM Thermal)"
+            "3D 瞬态热仿真 (3D FVM Thermal)",
+            "Peukert 容量估计 (Peukert & Arrhenius)" 
         ])
         self.sim_mode_combo.setStyleSheet("font-weight: bold; color: #1e3a8a;")
         self.sim_mode_combo.currentIndexChanged.connect(self.on_sim_mode_changed)
@@ -513,14 +514,14 @@ class SimulationMixin:
 
         self.sim_geom_inputs = {}
         geom_fields = [
-            ("H_m", "电芯高度 H (m):", "0.155", 0, 0),
-            ("W_m", "电芯宽度 W (m):", "0.289", 0, 2),
-            ("L_m", "电芯厚度 L (m):", "0.048", 1, 0),
-            ("M_cell", "电芯质量 (kg):", "3.8", 1, 2),
-            ("Cp", "电芯比热容 Cp (J/kg·K):", "1055.0", 2, 0),
-            ("lambda_thick", "电芯热导率 λ (W/mK):", "1.56", 2, 2),
-            ("M_act", "活性材料质量 M_act (g):", "2859.0", 3, 0),
-            ("GAS_R", "理想气体常数 R (J/molK):", "8.314", 3, 2),
+            ("H_m", "电芯高度/m:", "0.155", 0, 0),
+            ("W_m", "电芯宽度/m:", "0.289", 0, 2),
+            ("L_m", "电芯厚度/m:", "0.048", 1, 0),
+            ("M_cell", "电芯质量/kg:", "3.8", 1, 2),
+            ("Cp", "电芯比热容/(J/kg·K):", "1055.0", 2, 0),
+            ("lambda_thick", "电芯热导率/(W/m·K):", "1.56", 2, 2),
+            ("M_act", "活性材料质量/g:", "2859.0", 3, 0),
+            ("GAS_R", "理想气体常数/(J/mol·K):", "8.314", 3, 2),
         ]
         for key, label_text, default_val, r, c in geom_fields:
             lbl = QLabel(label_text)
@@ -550,22 +551,22 @@ class SimulationMixin:
         self.sim_ctrl_inputs = {}
         default_cores = str(min(os.cpu_count() or 4, 16))
         ctrl_fields = [
-            ("n_layers", "网格层数 N (-):", "50", 0, 0),
-            ("dt", "时间步长 dt (s):", "0.5", 0, 2),
-            ("t_max", "仿真时间 t_max (s):", "3600.0", 1, 0),
-            ("th_end", "加热停止 t_end(s):", "1000.0", 1, 2),
-            ("Ph", "加热功率 Ph (W):", "300.0", 2, 0),
-            ("h_conv", "对流换热 H (W/m²K):", "5.0", 2, 2),
-            ("T_init", "初始温度 (°C):", "25.0", 3, 0),
-            ("T_amb", "环境温度 (°C):", "25.0", 3, 2),
-            ("dc_tol", "子步浓度容差 dc_tol (-):", "0.01", 4, 0),
-            ("dT_tol", "子步温升容差 (°C):", "1.5", 4, 2),
-            ("k_max", "反应速率限值 k_max (1/s):", "1000.0", 5, 0),
-            ("t_print", "进度打印间隔 (s):", "100.0", 5, 2),
-            ("dt_sub_min", "最小时间步长 (s):", "1e-6", 6, 0),
-            ("pso_workers", "PSO 并行:", default_cores, 6, 2),
-            ("pso_particles", "PSO 种群:", "36", 7, 0),
-            ("pso_iters", "PSO 迭代:", "35", 7, 2),
+            ("n_layers", "网格层数:", "50", 0, 0),
+            ("dt", "时间步长/s:", "0.5", 0, 2),
+            ("t_max", "仿真时间/s:", "3600.0", 1, 0),
+            ("th_end", "加热停止时间/s:", "1000.0", 1, 2),
+            ("Ph", "加热功率/W:", "300.0", 2, 0),
+            ("h_conv", "对流换热/(W/m²·K):", "5.0", 2, 2),
+            ("T_init", "初始温度/℃:", "25.0", 3, 0),
+            ("T_amb", "环境温度/℃:", "25.0", 3, 2),
+            ("dc_tol", "子步浓度容差:", "0.01", 4, 0),
+            ("dT_tol", "子步温升容差/℃:", "1.5", 4, 2),
+            ("k_max", "反应速率限值/(1/s):", "1000.0", 5, 0),
+            ("t_print", "进度打印间隔/s:", "100.0", 5, 2),
+            ("dt_sub_min", "最小时间步长/s:", "1e-6", 6, 0),
+            ("pso_workers", "并行核数:", default_cores, 6, 2),
+            ("pso_particles", "种群规模:", "36", 7, 0),
+            ("pso_iters", "迭代次数:", "35", 7, 2),
         ]
         for key, label_text, default_val, r, c in ctrl_fields:
             lbl = QLabel(label_text)
@@ -671,13 +672,13 @@ class SimulationMixin:
         summary_grid.setVerticalSpacing(5)
 
         val_style = "font-weight: bold; color: #1e293b; font-size: 11px;"
-        lbl_tmax = QLabel("最高温度 T_max:")
+        lbl_tmax = QLabel("最高温度:")
         self.card_tmax_val = QLabel("-")
         self.card_tmax_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 11px;")
         summary_grid.addWidget(lbl_tmax, 0, 0)
         summary_grid.addWidget(self.card_tmax_val, 0, 1)
 
-        lbl_tr = QLabel("热失控触发时刻 t_TR:")
+        lbl_tr = QLabel("热失控触发时刻:")
         self.card_t_tr_val = QLabel("-")
         self.card_t_tr_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 11px;")
         summary_grid.addWidget(lbl_tr, 0, 2)
@@ -701,7 +702,7 @@ class SimulationMixin:
         summary_grid.addWidget(lbl_tmean, 2, 0)
         summary_grid.addWidget(self.card_tmean_val, 2, 1)
 
-        lbl_heatend = QLabel("停热时刻受热面 T:")
+        lbl_heatend = QLabel("停热时刻受热面温度:")
         self.card_theatend_val = QLabel("-")
         self.card_theatend_val.setStyleSheet(val_style)
         summary_grid.addWidget(lbl_heatend, 2, 2)
@@ -851,19 +852,19 @@ class SimulationMixin:
         self.tr_amb_combo.currentIndexChanged.connect(self.on_tr_amb_source_changed)
         tr_data_grid.addWidget(self.tr_amb_combo, 1, 3)
 
-        tr_data_grid.addWidget(QLabel("时间列 (t):"), 2, 0)
+        tr_data_grid.addWidget(QLabel("时间列:"), 2, 0)
         self.tr_time_col_combo = QComboBox()
         tr_data_grid.addWidget(self.tr_time_col_combo, 2, 1)
 
-        tr_data_grid.addWidget(QLabel("温度列 (T):"), 2, 2)
+        tr_data_grid.addWidget(QLabel("温度列:"), 2, 2)
         self.tr_temp_col_combo = QComboBox()
         tr_data_grid.addWidget(self.tr_temp_col_combo, 2, 3)
 
-        tr_data_grid.addWidget(QLabel("环境温度 (°C):"), 3, 0)
+        tr_data_grid.addWidget(QLabel("环境温度/℃:"), 3, 0)
         self.tr_amb_val_edit = QLineEdit("25.0")
         tr_data_grid.addWidget(self.tr_amb_val_edit, 3, 1)
 
-        tr_data_grid.addWidget(QLabel("辨识截止时间 (s):"), 3, 2)
+        tr_data_grid.addWidget(QLabel("辨识截止时间/s:"), 3, 2)
         self.tr_ident_tmax_edit = QLineEdit("")
         self.tr_ident_tmax_edit.setPlaceholderText("留空自动覆盖全实验时序")
         self.tr_ident_tmax_edit.setToolTip("辨识前向仿真截止时间 (s)；留空则默认 100% 完整覆盖导入实验数据的最大时间")
@@ -998,19 +999,19 @@ class SimulationMixin:
         self.arc_temp_combo.currentIndexChanged.connect(self.auto_fill_arc_temps)
         arc_data_grid.addWidget(self.arc_temp_combo, 1, 3)
 
-        arc_data_grid.addWidget(QLabel("自产热起始 T1 (°C):"), 2, 0)
+        arc_data_grid.addWidget(QLabel("自产热起始温度/℃:"), 2, 0)
         self.arc_t1_edit = QLineEdit("85.0")
         arc_data_grid.addWidget(self.arc_t1_edit, 2, 1)
 
-        arc_data_grid.addWidget(QLabel("热失控最高 T3 (°C):"), 2, 2)
+        arc_data_grid.addWidget(QLabel("热失控最高温度/℃:"), 2, 2)
         self.arc_t3_edit = QLineEdit("650.0")
         arc_data_grid.addWidget(self.arc_t3_edit, 2, 3)
 
-        arc_data_grid.addWidget(QLabel("电芯密度 (kg/m³):"), 3, 0)
+        arc_data_grid.addWidget(QLabel("电芯密度/(kg/m³):"), 3, 0)
         self.arc_rho_edit = QLineEdit("2400.0")
         arc_data_grid.addWidget(self.arc_rho_edit, 3, 1)
 
-        arc_data_grid.addWidget(QLabel("比热容 (J/kg·K):"), 3, 2)
+        arc_data_grid.addWidget(QLabel("比热容/(J/kg·K):"), 3, 2)
         self.arc_cp_edit = QLineEdit("1071.0")
         arc_data_grid.addWidget(self.arc_cp_edit, 3, 3)
 
@@ -1037,35 +1038,34 @@ class SimulationMixin:
         arc_opt_grid.addWidget(self.arc_algo_combo, 0, 1, 1, 3)
 
         # PSO 规模/代数移动到优化算法下方，并分开为两个独立输入框
-        arc_opt_grid.addWidget(QLabel("PSO 种群:"), 1, 0)
+        arc_opt_grid.addWidget(QLabel("种群规模:"), 1, 0)
         self.arc_pso_particles_edit = QLineEdit("30")
         arc_opt_grid.addWidget(self.arc_pso_particles_edit, 1, 1)
 
-        arc_opt_grid.addWidget(QLabel("PSO 迭代:"), 1, 2)
+        arc_opt_grid.addWidget(QLabel("迭代次数:"), 1, 2)
         self.arc_pso_iters_edit = QLineEdit("25")
         arc_opt_grid.addWidget(self.arc_pso_iters_edit, 1, 3)
 
-        # 初值 ln(A0) 与 ln(E0)
-        arc_opt_grid.addWidget(QLabel("初值 ln(A0):"), 2, 0)
+        # 初值
+        arc_opt_grid.addWidget(QLabel("指前因子对数初值:"), 2, 0)
         self.arc_lna_edit = QLineEdit("22.757")
         arc_opt_grid.addWidget(self.arc_lna_edit, 2, 1)
 
-        arc_opt_grid.addWidget(QLabel("初值 ln(E0):"), 2, 2)
+        arc_opt_grid.addWidget(QLabel("活化能对数初值:"), 2, 2)
         self.arc_lne_edit = QLineEdit("11.671")
         arc_opt_grid.addWidget(self.arc_lne_edit, 2, 3)
 
-        # 初值 n0 与 初值 m0 (m初值移到n0右侧)
-        arc_opt_grid.addWidget(QLabel("初值 n0:"), 3, 0)
+        arc_opt_grid.addWidget(QLabel("反应级数初值:"), 3, 0)
         self.arc_n_edit = QLineEdit("3.278")
         arc_opt_grid.addWidget(self.arc_n_edit, 3, 1)
 
-        arc_opt_grid.addWidget(QLabel("初值 m0:"), 3, 2)
+        arc_opt_grid.addWidget(QLabel("自催化级数初值:"), 3, 2)
         self.arc_init_m_edit = QLineEdit("0.000")
-        self.arc_init_m_edit.setToolTip("自催化初值若设为 0 则不辨识 m")
+        self.arc_init_m_edit.setToolTip("自催化级数初值若设为 0 则不辨识该项")
         arc_opt_grid.addWidget(self.arc_init_m_edit, 3, 3)
 
-        # ln(A) 范围 与 ln(E) 范围
-        arc_opt_grid.addWidget(QLabel("ln(A) 范围 [lb, ub]:"), 4, 0)
+        # 范围
+        arc_opt_grid.addWidget(QLabel("指前因子对数范围:"), 4, 0)
         arc_lna_lay = QHBoxLayout()
         self.arc_lb_lna_edit = QLineEdit("5.0")
         self.arc_ub_lna_edit = QLineEdit("65.0")
@@ -1074,7 +1074,7 @@ class SimulationMixin:
         arc_lna_lay.addWidget(self.arc_ub_lna_edit)
         arc_opt_grid.addLayout(arc_lna_lay, 4, 1)
 
-        arc_opt_grid.addWidget(QLabel("ln(E) 范围 [lb, ub]:"), 4, 2)
+        arc_opt_grid.addWidget(QLabel("活化能对数范围:"), 4, 2)
         arc_lne_lay = QHBoxLayout()
         self.arc_lb_lne_edit = QLineEdit("8.0")
         self.arc_ub_lne_edit = QLineEdit("16.0")
@@ -1083,8 +1083,7 @@ class SimulationMixin:
         arc_lne_lay.addWidget(self.arc_ub_lne_edit)
         arc_opt_grid.addLayout(arc_lne_lay, 4, 3)
 
-        # 反应级数 n 范围 与 反应级数 m 范围 (m范围移动到n范围右侧)
-        arc_opt_grid.addWidget(QLabel("反应级数 n 范围:"), 5, 0)
+        arc_opt_grid.addWidget(QLabel("反应级数范围:"), 5, 0)
         arc_n_lay = QHBoxLayout()
         self.arc_lb_n_edit = QLineEdit("0.2")
         self.arc_ub_n_edit = QLineEdit("4.5")
@@ -1093,7 +1092,7 @@ class SimulationMixin:
         arc_n_lay.addWidget(self.arc_ub_n_edit)
         arc_opt_grid.addLayout(arc_n_lay, 5, 1)
 
-        arc_opt_grid.addWidget(QLabel("反应级数 m 范围:"), 5, 2)
+        arc_opt_grid.addWidget(QLabel("自催化级数范围:"), 5, 2)
         arc_m_lay = QHBoxLayout()
         self.arc_lb_m_edit = QLineEdit("0.0")
         self.arc_ub_m_edit = QLineEdit("2.0")
@@ -1106,15 +1105,22 @@ class SimulationMixin:
         sim_main_layout.addWidget(self.widget_arc_ident_mode)
 
         # ======================================================================
-        # 模式 4: 3D 瞬态导热仿真 (3D FVM Thermal)
+        # 模式 4: 3D 瞬态热仿真 (3D FVM Thermal)
         # ======================================================================
         self.widget_fvm3d_mode = self._build_fvm3d_panel()
         sim_main_layout.addWidget(self.widget_fvm3d_mode)
+
+        # ======================================================================
+        # 模式 5: Peukert 倍率与全温域容量模型辨识 (Peukert & Arrhenius)
+        # ======================================================================
+        self.widget_peukert_mode = self._build_peukert_panel()
+        sim_main_layout.addWidget(self.widget_peukert_mode)
 
         # 初始视图状态切换
         self.widget_tr_ident_mode.setVisible(False)
         self.widget_arc_ident_mode.setVisible(False)
         self.widget_fvm3d_mode.setVisible(False)
+        self.widget_peukert_mode.setVisible(False)
         self.sim_frame.setVisible(False)
         control_layout.addWidget(self.sim_frame)
 
@@ -1133,6 +1139,11 @@ class SimulationMixin:
     # --------------------------------------------------------------------------
     def on_sim_mode_changed(self):
         idx = self.sim_mode_combo.currentIndex()
+        if idx != 3:
+            if hasattr(self, 'stop_fvm3d_playback'):
+                self.stop_fvm3d_playback()
+            if hasattr(self, '_unbind_fvm3d_cursor_events'):
+                self._unbind_fvm3d_cursor_events()
         if idx == 0:
             # 1D 热失控仿真计算
             self.shared_geom_box.setVisible(True)
@@ -1141,6 +1152,7 @@ class SimulationMixin:
             self.widget_tr_ident_mode.setVisible(False)
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(False)
         elif idx == 1:
             # 1D TR 动力学参数辨识
             self.shared_geom_box.setVisible(True)
@@ -1149,6 +1161,7 @@ class SimulationMixin:
             self.widget_tr_ident_mode.setVisible(True)
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(False)
         elif idx == 2:
             # ARC 热失控动力学参数辨识
             self.shared_geom_box.setVisible(False)
@@ -1157,14 +1170,25 @@ class SimulationMixin:
             self.widget_tr_ident_mode.setVisible(False)
             self.widget_arc_ident_mode.setVisible(True)
             self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(False)
         elif idx == 3:
-            # 3D 瞬态导热仿真 (3D FVM Thermal)
+            # 3D 瞬态热仿真 (3D FVM Thermal)
             self.shared_geom_box.setVisible(False)
             self.shared_ctrl_box.setVisible(False)
             self.widget_sim_mode.setVisible(False)
             self.widget_tr_ident_mode.setVisible(False)
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(True)
+            self.widget_peukert_mode.setVisible(False)
+        elif idx == 4:
+            # Peukert 倍率与全温域容量模型辨识
+            self.shared_geom_box.setVisible(False)
+            self.shared_ctrl_box.setVisible(False)
+            self.widget_sim_mode.setVisible(False)
+            self.widget_tr_ident_mode.setVisible(False)
+            self.widget_arc_ident_mode.setVisible(False)
+            self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(True)
 
     # --------------------------------------------------------------------------
     # 仿真表格增删与填充辅助

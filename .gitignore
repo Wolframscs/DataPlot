@@ -54,3 +54,8 @@ Publish_GitHub_Release.bat
 Scheme_Adaptive_Substep_Identify/
 Scheme_Adaptive_Substep_Para/
 
+# Temporary local notes and exported animations
+TD.md
+FVM3D_Animation_*.mp4
+FVM3D_Animation_*.gif
+

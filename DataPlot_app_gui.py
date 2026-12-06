@@ -39,6 +39,7 @@ from DataPlot_excel_exporter import ExcelExporterMixin
 from DataPlot_settings_manager import SettingsMixin
 from DataPlot_simulation import SimulationMixin
 from DataPlot_fvm3d_gui import FVM3DMixin
+from DataPlot_peukert_gui import PeukertMixin
 
 def resource_path(relative_path):
     """ 获取资源的绝对路径，兼容开发环境与PyInstaller打包后的环境 """
@@ -590,10 +591,10 @@ class PrependFileHandler(logging.Handler):
             self.handleError(record)
 
 
-class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin):
+class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin, PeukertMixin):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("DataPlot v2.1.0")
+        self.setWindowTitle("DataPlot v2.2.0")
         
         icon_path = resource_path('icon.ico')
         if os.path.exists(icon_path):
@@ -648,7 +649,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.marker_size_var = Var("5")
         self.markevery_var = Var("1")
         
-        self.version = "2.1.0"
+        self.version = "2.2.0"
         self._update_timer = None
         self._last_plot_time = 0
         self._is_loading_settings = False
@@ -3459,7 +3460,9 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
     def closeEvent(self, event):
         """窗口关闭时的清理工作"""
         try:
-            for w_attr in ('tr_id_worker', 'sim_worker', 'arc_id_worker', 'fvm3d_worker'):
+            if hasattr(self, 'stop_fvm3d_playback'):
+                self.stop_fvm3d_playback()
+            for w_attr in ('tr_id_worker', 'sim_worker', 'arc_id_worker', 'fvm3d_worker', 'peukert_worker'):
                 w = getattr(self, w_attr, None)
                 if w is not None and hasattr(w, 'isRunning') and w.isRunning():
                     try:

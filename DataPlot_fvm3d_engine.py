@@ -234,7 +234,7 @@ class FVM3DOperator:
         self.update_boundaries(boundary_conditions)
 
     def update_boundaries(self, boundary_conditions: Dict[str, Dict[str, Any]]):
-        self.boundary_conditions = {k: dict(v) for k, v in boundary_conditions.items()}
+        self.boundary_conditions = {str(k).strip().lower(): dict(v) for k, v in boundary_conditions.items()}
         diag_K_1d = self._diag_K_internal_1d.copy()
         F_b = np.zeros(self.n_cells, dtype=np.float64)
 
