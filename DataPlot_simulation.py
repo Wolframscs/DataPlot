@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
     QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog,
     QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea, QFrame,
-    QMenu, QApplication
+    QMenu, QApplication, QButtonGroup
 )
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -472,32 +472,79 @@ class SimulationMixin:
             10: "inferno"   # 产热功率时空云图默认 inferno
         }
 
-        self.sim_frame = QGroupBox("热失控仿真与动力学参数辨识")
-        self.sim_frame.setCheckable(False)
+        self.sim_frame = QWidget()
 
         sim_main_layout = QVBoxLayout(self.sim_frame)
-        sim_main_layout.setContentsMargins(8, 10, 8, 8)
-        sim_main_layout.setSpacing(8)
+        sim_main_layout.setContentsMargins(0, 0, 0, 0)
+        sim_main_layout.setSpacing(6)
 
         # ----------------------------------------------------------------------
-        # 0. 模式选择下拉框 (Mode Switcher)
+        # 0. 三大仿真分类切换按钮 (0D 统计模型 / 1D 热失控 / 3D 热仿真) + 子模型选择
         # ----------------------------------------------------------------------
         mode_box = QGroupBox("模型与计算模式选择")
-        mode_lay = QHBoxLayout(mode_box)
-        mode_lay.setContentsMargins(8, 6, 8, 6)
-        mode_lay.addWidget(QLabel("当前工作模式:"))
+        mode_vlay = QVBoxLayout(mode_box)
+        mode_vlay.setContentsMargins(8, 6, 8, 6)
+        mode_vlay.setSpacing(6)
 
+        cat_lay = QHBoxLayout()
+        cat_lay.setContentsMargins(0, 0, 0, 0)
+        cat_lay.setSpacing(5)
+        cat_btn_qss = (
+            "QPushButton { background-color: #ffffff; color: #334155; border: 1px solid #cbd5e1;"
+            " border-radius: 5px; padding: 6px 8px; font-weight: bold; font-size: 12px; }"
+            "QPushButton:hover { background-color: #f1f5f9; border-color: #94a3b8; }"
+            "QPushButton:checked { background-color: #2563eb; color: #ffffff; border-color: #1d4ed8; }"
+        )
+        self.sim_cat_group = QButtonGroup(self)
+        self.sim_cat_group.setExclusive(True)
+        self.sim_cat_0d_btn = QPushButton("0D 统计模型")
+        self.sim_cat_1d_btn = QPushButton("1D 热失控")
+        self.sim_cat_3d_btn = QPushButton("3D 热仿真")
+        for cat_id, btn in [(0, self.sim_cat_0d_btn), (1, self.sim_cat_1d_btn), (2, self.sim_cat_3d_btn)]:
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setStyleSheet(cat_btn_qss)
+            self.sim_cat_group.addButton(btn, cat_id)
+            cat_lay.addWidget(btn, 1)
+        self.sim_cat_0d_btn.setChecked(True)
+        mode_vlay.addLayout(cat_lay)
+
+        self.sim_submode_widget = QWidget()
+        sub_lay = QHBoxLayout(self.sim_submode_widget)
+        sub_lay.setContentsMargins(0, 0, 0, 0)
+        sub_lay.setSpacing(6)
+        sub_lay.addWidget(QLabel("子模型选择:"))
+        self.sim_submode_combo = QComboBox()
+        self.sim_submode_combo.setStyleSheet("font-weight: bold; color: #1e3a8a;")
+        sub_lay.addWidget(self.sim_submode_combo, 1)
+        mode_vlay.addWidget(self.sim_submode_widget)
+
+        # Hidden compatibility combo keeping indices 0..4 intact for all callers
         self.sim_mode_combo = QComboBox()
         self.sim_mode_combo.addItems([
             "1D 热失控仿真计算 (1D TR Simulation)",
             "1D 热失控动力学参数辨识 (1D TR Multi-Reaction )",
             "ARC 热失控动力学参数辨识 (ARC 1-Equation )",
             "3D 瞬态热仿真 (3D FVM Thermal)",
-            "Peukert 容量估计 (Peukert & Arrhenius)" 
+            "Peukert 容量估计 (Peukert & Arrhenius)"
         ])
-        self.sim_mode_combo.setStyleSheet("font-weight: bold; color: #1e3a8a;")
+        self.sim_mode_combo.setVisible(False)
         self.sim_mode_combo.currentIndexChanged.connect(self.on_sim_mode_changed)
-        mode_lay.addWidget(self.sim_mode_combo, 1)
+        mode_vlay.addWidget(self.sim_mode_combo)
+
+        self._sim_cat_submodes = {
+            0: [(4, "Peukert 容量估计 (Peukert & Arrhenius)")],
+            1: [
+                (0, "1D 热失控仿真计算 (1D TR Simulation)"),
+                (1, "1D 热失控动力学参数辨识 (1D TR Multi-Reaction)"),
+                (2, "ARC 热失控动力学参数辨识 (ARC 1-Equation)"),
+            ],
+            2: [(3, "3D 瞬态热仿真 (3D FVM Thermal)")],
+        }
+        self._syncing_sim_cat = False
+        self.sim_cat_group.idClicked.connect(self._on_sim_category_clicked)
+        self.sim_submode_combo.currentIndexChanged.connect(self._on_sim_submode_changed)
+        self._populate_sim_submodes(0, target_mode_idx=4)
         sim_main_layout.addWidget(mode_box)
 
         # ======================================================================
@@ -721,7 +768,7 @@ class SimulationMixin:
         sim_vlay.addWidget(self.summary_box)
 
         # 仿真图表视图切换与数据导出 GroupBox
-        post_box = QGroupBox("后处理绘图")
+        post_box = QGroupBox("计算后处理")
         post_grid = QGridLayout(post_box)
         post_grid.setContentsMargins(8, 8, 8, 8)
         post_grid.setHorizontalSpacing(6)
@@ -1121,6 +1168,7 @@ class SimulationMixin:
         self.widget_arc_ident_mode.setVisible(False)
         self.widget_fvm3d_mode.setVisible(False)
         self.widget_peukert_mode.setVisible(False)
+        self.sim_mode_combo.setCurrentIndex(4)
         self.sim_frame.setVisible(False)
         control_layout.addWidget(self.sim_frame)
 
@@ -1137,8 +1185,54 @@ class SimulationMixin:
     # --------------------------------------------------------------------------
     # 模式切换响应
     # --------------------------------------------------------------------------
+    def _populate_sim_submodes(self, cat_id: int, target_mode_idx: int = None):
+        items = self._sim_cat_submodes.get(cat_id, [])
+        self.sim_submode_combo.blockSignals(True)
+        try:
+            self.sim_submode_combo.clear()
+            sel_sub = 0
+            for i, (m_idx, label) in enumerate(items):
+                self.sim_submode_combo.addItem(label, m_idx)
+                if target_mode_idx is not None and m_idx == target_mode_idx:
+                    sel_sub = i
+            if items:
+                self.sim_submode_combo.setCurrentIndex(sel_sub)
+        finally:
+            self.sim_submode_combo.blockSignals(False)
+        # 3D 热仿真目前为单一模型，隐藏冗余子下拉框；0D/1D 保留子模型选择便于扩展
+        self.sim_submode_widget.setVisible(cat_id in (0, 1))
+
+    def _on_sim_category_clicked(self, cat_id: int):
+        if getattr(self, '_syncing_sim_cat', False):
+            return
+        self._syncing_sim_cat = True
+        try:
+            self._populate_sim_submodes(cat_id)
+            m_idx = self.sim_submode_combo.currentData()
+            if m_idx is not None and self.sim_mode_combo.currentIndex() != int(m_idx):
+                self.sim_mode_combo.setCurrentIndex(int(m_idx))
+        finally:
+            self._syncing_sim_cat = False
+
+    def _on_sim_submode_changed(self, _idx: int):
+        if getattr(self, '_syncing_sim_cat', False):
+            return
+        m_idx = self.sim_submode_combo.currentData()
+        if m_idx is not None and self.sim_mode_combo.currentIndex() != int(m_idx):
+            self.sim_mode_combo.setCurrentIndex(int(m_idx))
+
     def on_sim_mode_changed(self):
         idx = self.sim_mode_combo.currentIndex()
+        if not getattr(self, '_syncing_sim_cat', False) and hasattr(self, 'sim_cat_group'):
+            self._syncing_sim_cat = True
+            try:
+                cat_id = 0 if idx == 4 else (2 if idx == 3 else 1)
+                btn = self.sim_cat_group.button(cat_id)
+                if btn:
+                    btn.setChecked(True)
+                self._populate_sim_submodes(cat_id, target_mode_idx=idx)
+            finally:
+                self._syncing_sim_cat = False
         if idx != 3:
             if hasattr(self, 'stop_fvm3d_playback'):
                 self.stop_fvm3d_playback()

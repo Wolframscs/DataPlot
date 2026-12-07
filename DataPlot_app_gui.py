@@ -594,7 +594,7 @@ class PrependFileHandler(logging.Handler):
 class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin, PeukertMixin):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("DataPlot v2.2.0")
+        self.setWindowTitle("DataPlot v3.0.0")
         
         icon_path = resource_path('icon.ico')
         if os.path.exists(icon_path):
@@ -649,7 +649,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.marker_size_var = Var("5")
         self.markevery_var = Var("1")
         
-        self.version = "2.2.0"
+        self.version = "3.0.0"
         self._update_timer = None
         self._last_plot_time = 0
         self._is_loading_settings = False
@@ -1125,19 +1125,26 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         battery_content = QWidget()
         battery_grid = QGridLayout(battery_content)
         battery_grid.setContentsMargins(0, 5, 0, 0)
-        battery_grid.setColumnStretch(1, 1)
-        battery_grid.setColumnStretch(3, 1)
+        battery_grid.setColumnStretch(0, 0)
+        battery_grid.setColumnStretch(1, 0)
+        battery_grid.setColumnStretch(2, 0)
+        battery_grid.setColumnStretch(3, 0)
+        battery_grid.setColumnStretch(4, 0)
         battery_grid.setColumnStretch(5, 1)
         
         # Row 0: Voltage Column, Current Column, Scale
         battery_grid.addWidget(QLabel("电压列:"), 0, 0)
         self.voltage_col_combo = CustomComboBox()
+        self.voltage_col_combo.setMinimumWidth(88)
+        self.voltage_col_combo.setMaximumWidth(108)
         bind_combobox(self.voltage_col_combo, self.voltage_col)
         self.voltage_col_combo.currentIndexChanged.connect(lambda: self.delayed_update())
         battery_grid.addWidget(self.voltage_col_combo, 0, 1)
         
         battery_grid.addWidget(QLabel("电流列:"), 0, 2)
         self.current_col_combo = CustomComboBox()
+        self.current_col_combo.setMinimumWidth(88)
+        self.current_col_combo.setMaximumWidth(108)
         bind_combobox(self.current_col_combo, self.current_col)
         self.current_col_combo.currentIndexChanged.connect(lambda: self.delayed_update())
         battery_grid.addWidget(self.current_col_combo, 0, 3)
@@ -1170,12 +1177,16 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         # Row 1: Cycle Column, Step Column, Time Column
         battery_grid.addWidget(QLabel("循环列:"), 1, 0)
         self.cycle_col_combo = CustomComboBox()
+        self.cycle_col_combo.setMinimumWidth(88)
+        self.cycle_col_combo.setMaximumWidth(108)
         bind_combobox(self.cycle_col_combo, self.cycle_col)
         self.cycle_col_combo.currentIndexChanged.connect(self.on_cycle_col_changed)
         battery_grid.addWidget(self.cycle_col_combo, 1, 1)
         
         battery_grid.addWidget(QLabel("工步列:"), 1, 2)
         self.step_col_combo = CustomComboBox()
+        self.step_col_combo.setMinimumWidth(88)
+        self.step_col_combo.setMaximumWidth(108)
         bind_combobox(self.step_col_combo, self.step_col)
         self.step_col_combo.currentIndexChanged.connect(self.on_step_col_changed)
         battery_grid.addWidget(self.step_col_combo, 1, 3)
@@ -1189,12 +1200,16 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         # Row 2: Cycle Filter, Step Filter
         battery_grid.addWidget(QLabel("循环筛选:"), 2, 0)
         self.cycle_filter_combo = CustomComboBox()
+        self.cycle_filter_combo.setMinimumWidth(88)
+        self.cycle_filter_combo.setMaximumWidth(108)
         bind_combobox(self.cycle_filter_combo, self.cycle_filter)
         self.cycle_filter_combo.currentIndexChanged.connect(lambda: self.on_cycle_filter_changed())
         battery_grid.addWidget(self.cycle_filter_combo, 2, 1)
         
         battery_grid.addWidget(QLabel("工步筛选:"), 2, 2)
         self.step_filter_combo = CustomComboBox()
+        self.step_filter_combo.setMinimumWidth(88)
+        self.step_filter_combo.setMaximumWidth(108)
         bind_combobox(self.step_filter_combo, self.step_filter)
         self.step_filter_combo.currentIndexChanged.connect(lambda: self.on_step_filter_changed())
         battery_grid.addWidget(self.step_filter_combo, 2, 3)
@@ -1202,6 +1217,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         # Row 2, Col 4-5: 时间筛选 (tmin ~ tmax 与模式选择)
         battery_grid.addWidget(QLabel("时间筛选:"), 2, 4)
         time_filter_widget = QWidget()
+        time_filter_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         time_filter_lay = QHBoxLayout(time_filter_widget)
         time_filter_lay.setContentsMargins(0, 0, 0, 0)
         time_filter_lay.setSpacing(2)
@@ -1209,7 +1225,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.time_filter_min_entry = QLineEdit()
         self.time_filter_min_entry.setPlaceholderText("tmin")
         self.time_filter_min_entry.setToolTip("最小时间/s（工步选具体时为工步时长，选全部时为循环时长）")
-        self.time_filter_min_entry.setMinimumWidth(30)
+        self.time_filter_min_entry.setMinimumWidth(42)
+        self.time_filter_min_entry.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         bind_lineedit(self.time_filter_min_entry, self.time_filter_min_var)
         self.time_filter_min_entry.textChanged.connect(lambda: self.delayed_update())
         self.time_filter_min_entry.returnPressed.connect(lambda: self.delayed_update())
@@ -1220,7 +1237,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.time_filter_max_entry = QLineEdit()
         self.time_filter_max_entry.setPlaceholderText("tmax")
         self.time_filter_max_entry.setToolTip("最大时间/s（工步选具体时为工步时长，选全部时为循环时长）")
-        self.time_filter_max_entry.setMinimumWidth(30)
+        self.time_filter_max_entry.setMinimumWidth(42)
+        self.time_filter_max_entry.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         bind_lineedit(self.time_filter_max_entry, self.time_filter_max_var)
         self.time_filter_max_entry.textChanged.connect(lambda: self.delayed_update())
         self.time_filter_max_entry.returnPressed.connect(lambda: self.delayed_update())
@@ -1230,7 +1248,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.time_filter_mode_combo.addItems(["区间内", "< tmin", "> tmax", "区间外"])
         bind_combobox(self.time_filter_mode_combo, self.time_filter_mode_var)
         self.time_filter_mode_combo.setToolTip("时间筛选模式：区间内(tmin~tmax)、小于tmin、大于tmax、区间外(反向)")
-        self.time_filter_mode_combo.setFixedWidth(70)
+        self.time_filter_mode_combo.setFixedWidth(76)
         self.time_filter_mode_combo.currentIndexChanged.connect(lambda: self.delayed_update())
         time_filter_lay.addWidget(self.time_filter_mode_combo, 0)
 
@@ -1458,6 +1476,23 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         plot_content = QWidget()
         plot_layout = QVBoxLayout(plot_content)
         plot_layout.setContentsMargins(0, 5, 0, 0)
+
+        # Simulation-to-General quick switcher bar (shown only when imported from Simulation)
+        self.gen_sim_bar = QWidget()
+        gen_sim_lay = QHBoxLayout(self.gen_sim_bar)
+        gen_sim_lay.setContentsMargins(2, 0, 2, 4)
+        gen_sim_lay.setSpacing(6)
+        gen_sim_lay.addWidget(QLabel("模式选择:"))
+        self.gen_sim_mode_combo = CustomComboBox()
+        self.gen_sim_mode_combo.currentIndexChanged.connect(self._on_gen_sim_mode_changed)
+        gen_sim_lay.addWidget(self.gen_sim_mode_combo, 1)
+        gen_sim_lay.addWidget(QLabel("绘图选择:"))
+        self.gen_sim_view_combo = CustomComboBox()
+        self.gen_sim_view_combo.currentIndexChanged.connect(self._on_gen_sim_view_changed)
+        gen_sim_lay.addWidget(self.gen_sim_view_combo, 1)
+        self.gen_sim_bar.setVisible(False)
+        self._gen_sim_active = False
+        plot_layout.addWidget(self.gen_sim_bar)
         
         # X Axis selection & bounds (optimized to a single horizontal layout)
         x_axis_widget = QWidget()
@@ -1544,7 +1579,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
             header_lay.addWidget(lbl)
 
             filter_entry = QLineEdit()
-            filter_entry.setPlaceholderText("筛选...")
+            filter_entry.setPlaceholderText("筛选(!排除)")
+            filter_entry.setToolTip("输入关键词筛选列名；支持空格多条件及 !排除（例如: 25 !Test 表示含25且不含Test）")
             filter_entry.textChanged.connect(lambda text, idx=i: self.filter_y_listbox(idx, text))
             header_lay.addWidget(filter_entry)
             self.y_filter_entries.append(filter_entry)
@@ -1763,8 +1799,20 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.legend_y_slider.setToolTip("鼠标拖动滑块实时调节图例垂直位置")
         
         self.legend_y_entry = QLineEdit()
-        self.legend_y_entry.setFixedWidth(46)
+        self.legend_y_entry.setFixedWidth(48)
+        self.legend_y_entry.setFixedHeight(26)
         self.legend_y_entry.setAlignment(Qt.AlignCenter)
+        self.legend_y_entry.setStyleSheet("""
+            QLineEdit {
+                background-color: #ffffff;
+                color: #1e293b;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                padding: 2px 4px;
+                font-size: 12px;
+                font-weight: 500;
+            }
+        """)
         self.legend_y_entry.setToolTip("图例垂直位置数值 (支持直接输入回车)")
         
         legend_y_lay.addWidget(self.legend_y_slider)
@@ -1817,6 +1865,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
 
         plot_config_content_lay.addWidget(QLabel("水平位置:"), 0, 2)
         self.legend_x_btn = QPushButton()
+        self.legend_x_btn.setFixedHeight(26)
         self.legend_x_btn.setCursor(Qt.PointingHandCursor)
         self.legend_x_btn.setToolTip("点击展开/收起各Y轴图例水平位置调节滑块")
         self.legend_x_btn.setStyleSheet("""
@@ -1825,7 +1874,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                 color: #1e293b;
                 border: 1px solid #cbd5e1;
                 border-radius: 6px;
-                padding: 4px 6px;
+                padding: 2px 6px;
                 font-size: 12px;
                 font-weight: 500;
                 text-align: center;
@@ -1898,7 +1947,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                 border: 1px solid #cbd5e1;
                 border-radius: 4px;
                 padding: 2px 8px;
-                font-size: 11px;
+                font-size: 12px;
                 font-weight: normal;
             }
             QPushButton:hover {
@@ -2424,12 +2473,18 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                     self.step_filter_combo.set('全部')
                     
                     self.update_listboxes()
+                    self._gen_sim_active = False
+                    if hasattr(self, 'gen_sim_bar'):
+                        self.gen_sim_bar.setVisible(False)
                     self.update_status(msg.get('message', "文件读取和处理完成"))
                     self.set_buttons_state(True)
                 elif msg_type == 'raw_done':
                     df = msg.get('df')
                     self.result_df = df
                     self.update_listboxes()
+                    self._gen_sim_active = False
+                    if hasattr(self, 'gen_sim_bar'):
+                        self.gen_sim_bar.setVisible(False)
                     self.update_status(msg.get('message', "数据处理完成"))
                     self.set_buttons_state(True)
                 elif msg_type == 'time_diff_done':
@@ -2482,33 +2537,47 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                 self.start_skip_var.set("0")
                 self.start_row.set("1")
 
-            if current_type == "battery":
-                self.y_settings[0]['min'].set('20')
-                self.y_settings[0]['max'].set('60')
-                self.y_settings[0]['title'].set('Temperature/℃')
-                
-                self.y_settings[1]['min'].set('0')
-                self.y_settings[1]['max'].set('600')
-                self.y_settings[1]['title'].set('Current/A')
-                
-                self.y_settings[2]['min'].set('2')
-                self.y_settings[2]['max'].set('4')
-                self.y_settings[2]['title'].set('Voltage/V')
-            else:
-                self.y_settings[0]['min'].set('20')
-                self.y_settings[0]['max'].set('60')
-                self.y_settings[0]['title'].set('Temperature/℃')
-                
-                self.y_settings[1]['min'].set('20')
-                self.y_settings[1]['max'].set('60')
-                self.y_settings[1]['title'].set('Temperature/℃')
-                
-                self.y_settings[2]['min'].set('0')
-                self.y_settings[2]['max'].set('150')
-                self.y_settings[2]['title'].set('HeatingPower/W')
+            if current_type in ("raw", "processed", "battery") and not getattr(self, '_importing_sim_to_general', False):
+                if hasattr(self, 'x_settings'):
+                    for xs_item in self.x_settings:
+                        xs_item['min'].set('')
+                        xs_item['max'].set('')
+                        xs_item['title'].set('Time/s')
+                if hasattr(self, 'x_title') and hasattr(self.x_title, 'setText'):
+                    self.x_title.setText('Time/s')
+
+                if current_type == "battery":
+                    self.y_settings[0]['min'].set('20')
+                    self.y_settings[0]['max'].set('60')
+                    self.y_settings[0]['title'].set('Temperature/℃')
+                    
+                    self.y_settings[1]['min'].set('0')
+                    self.y_settings[1]['max'].set('600')
+                    self.y_settings[1]['title'].set('Current/A')
+                    
+                    self.y_settings[2]['min'].set('2')
+                    self.y_settings[2]['max'].set('4')
+                    self.y_settings[2]['title'].set('Voltage/V')
+                else:
+                    self.y_settings[0]['min'].set('20')
+                    self.y_settings[0]['max'].set('60')
+                    self.y_settings[0]['title'].set('Temperature/℃')
+                    
+                    self.y_settings[1]['min'].set('20')
+                    self.y_settings[1]['max'].set('60')
+                    self.y_settings[1]['title'].set('Temperature/℃')
+                    
+                    self.y_settings[2]['min'].set('0')
+                    self.y_settings[2]['max'].set('150')
+                    self.y_settings[2]['title'].set('HeatingPower/W')
 
         # Visibility controls
         is_sim = (self.file_type.get() == "simulation")
+        if not is_sim:
+            if hasattr(self, 'stop_fvm3d_playback'):
+                self.stop_fvm3d_playback()
+            if hasattr(self, '_unbind_fvm3d_cursor_events'):
+                self._unbind_fvm3d_cursor_events()
         if hasattr(self, 'sim_frame'):
             self.sim_frame.setVisible(is_sim)
         if hasattr(self, 'input_groupbox'):
@@ -2531,6 +2600,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
 
         # General 面板多 X 轴与原单行 X 轴可见性
         is_general = (self.file_type.get() == "processed")
+        if hasattr(self, 'gen_sim_bar'):
+            self.gen_sim_bar.setVisible(is_general and bool(getattr(self, '_gen_sim_active', False)))
         if hasattr(self, 'x_axis_widget'):
             self.x_axis_widget.setVisible(not is_general and not is_sim)
         if hasattr(self, 'x_combo_widgets'):
@@ -2724,17 +2795,30 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.update_plot()
 
     def filter_y_listbox(self, idx, text):
-        """筛选 Y1/Y2/Y3 列表框中的列名"""
+        """筛选 Y1/Y2/Y3 列表框中的列名，支持空格多条件及 !keyword 反向排除"""
         if hasattr(self, 'y_listboxes') and idx < len(self.y_listboxes):
             listbox = self.y_listboxes[idx]
-            filter_txt = str(text).strip().lower()
+            raw = str(text).strip()
+            tokens = [t.strip() for t in raw.split() if t.strip()]
+            inc_terms = []
+            exc_terms = []
+            for tok in tokens:
+                if tok.startswith('!') or tok.startswith('！'):
+                    kw = tok[1:].strip().lower()
+                    if kw:
+                        exc_terms.append(kw)
+                else:
+                    inc_terms.append(tok.lower())
             for row in range(listbox.count()):
                 item = listbox.item(row)
                 if item:
-                    if not filter_txt or filter_txt in item.text().lower():
-                        item.setHidden(False)
-                    else:
-                        item.setHidden(True)
+                    name_low = item.text().lower()
+                    show = True
+                    if inc_terms and not all(k in name_low for k in inc_terms):
+                        show = False
+                    if show and exc_terms and any(k in name_low for k in exc_terms):
+                        show = False
+                    item.setHidden(not show)
 
     def rename_data_columns(self, rename_map):
         """对选中的数据列进行重命名，并同步更新 DataFrame、Y1~Y3 列表框、选中项以及绘图图例"""
@@ -3456,6 +3540,232 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                 self.center_on_screen()
             finally:
                 self._is_syncing_splitter = False
+
+    def _sync_gen_sim_bar(self, active_mode_key: str, active_view_idx: int):
+        """同步 GENERAL 面板顶部的仿真模式/视图快捷切换栏。"""
+        if not hasattr(self, 'gen_sim_bar'):
+            return
+        self._gen_sim_active = True
+        modes = []
+        if getattr(self, 'peukert_last_result', None):
+            modes.append(("peukert", "Peukert 容量估计"))
+        if getattr(self, 'fvm3d_last_result', None):
+            modes.append(("fvm3d", "3D 瞬态热仿真"))
+        if not modes:
+            self._gen_sim_active = False
+            self.gen_sim_bar.setVisible(False)
+            return
+
+        self._gen_sim_mode_keys = [k for k, _ in modes]
+        self.gen_sim_mode_combo.blockSignals(True)
+        try:
+            self.gen_sim_mode_combo.clear()
+            for _, label in modes:
+                self.gen_sim_mode_combo.addItem(label)
+            m_idx = self._gen_sim_mode_keys.index(active_mode_key) if active_mode_key in self._gen_sim_mode_keys else 0
+            self.gen_sim_mode_combo.setCurrentIndex(m_idx)
+        finally:
+            self.gen_sim_mode_combo.blockSignals(False)
+
+        self._populate_gen_sim_views(active_mode_key, active_view_idx)
+        self.gen_sim_bar.setVisible(self.file_type.get() == "processed")
+
+    def _populate_gen_sim_views(self, mode_key: str, view_idx: int = 0):
+        if mode_key == "peukert":
+            views = [
+                "多倍率/单温度矩阵",
+                "多倍率/单温度曲线",
+                "全温域交叉验证矩阵",
+                "全温域交叉验证曲线",
+                "误差与容量衰减分析",
+            ]
+        elif mode_key == "fvm3d":
+            views = [
+                "1D 温度/产热功率曲线",
+                "1D 空间温差演化曲线",
+                "全部 1D 演化曲线",
+            ]
+        else:
+            views = []
+        self.gen_sim_view_combo.blockSignals(True)
+        try:
+            self.gen_sim_view_combo.clear()
+            self.gen_sim_view_combo.addItems(views)
+            if views:
+                self.gen_sim_view_combo.setCurrentIndex(max(0, min(len(views) - 1, int(view_idx))))
+        finally:
+            self.gen_sim_view_combo.blockSignals(False)
+
+    def _on_gen_sim_mode_changed(self, idx: int):
+        keys = getattr(self, '_gen_sim_mode_keys', [])
+        if idx < 0 or idx >= len(keys):
+            return
+        mode_key = keys[idx]
+        self._populate_gen_sim_views(mode_key, 0)
+        self._on_gen_sim_view_changed(0)
+
+    def _on_gen_sim_view_changed(self, v_idx: int):
+        keys = getattr(self, '_gen_sim_mode_keys', [])
+        m_idx = self.gen_sim_mode_combo.currentIndex()
+        if m_idx < 0 or m_idx >= len(keys) or v_idx < 0:
+            return
+        mode_key = keys[m_idx]
+        if mode_key == "peukert" and hasattr(self, 'import_peukert_to_general'):
+            self.import_peukert_to_general(view_idx=v_idx)
+        elif mode_key == "fvm3d" and hasattr(self, 'import_fvm3d_to_general'):
+            self.import_fvm3d_to_general(view_idx=v_idx)
+
+    def import_dataframe_to_general(
+        self,
+        df,
+        x_col: str,
+        y1_cols: list,
+        y2_cols: list = None,
+        x_title: str = "",
+        y1_title: str = "",
+        y2_title: str = "",
+        status_msg: str = "",
+        sim_mode_key: str = None,
+        sim_view_idx: int = 0,
+    ):
+        """将仿真曲线 DataFrame 直接导入 GENERAL 绘图面板并自动设置 X/Y 选中列、标题与范围。"""
+        import numpy as np
+        if df is None or df.empty:
+            QMessageBox.warning(self, "提示", "当前没有可导入绘图的有效曲线数据。")
+            return
+
+        if hasattr(self, 'stop_fvm3d_playback'):
+            self.stop_fvm3d_playback()
+        if hasattr(self, '_unbind_fvm3d_cursor_events'):
+            self._unbind_fvm3d_cursor_events()
+
+        # 切换到 GENERAL 模式（标记为仿真导入绘图，避免触发默认轴范围重置）
+        self._importing_sim_to_general = True
+        try:
+            if hasattr(self, 'radio_processed'):
+                self.radio_processed.setChecked(True)
+            self.file_type.set("processed")
+            self.update_file_type()
+        finally:
+            self._importing_sim_to_general = False
+
+        # 清空旧的 Y 轴筛选文本，防止切换视图后残留旧筛选条件
+        if hasattr(self, 'y_filter_entries'):
+            for fe in self.y_filter_entries:
+                fe.blockSignals(True)
+                try:
+                    fe.clear()
+                finally:
+                    fe.blockSignals(False)
+
+        # 载入 DataFrame 并刷新列选项
+        self.result_df = df.copy()
+        self.update_listboxes()
+
+        # 设置 X 轴列（同步单 X 与 General 多 X）
+        if x_col in self.result_df.columns:
+            self.x_axis.set(x_col)
+            if hasattr(self, 'x_combo'):
+                self.x_combo.set(x_col)
+            if hasattr(self, 'x_combos'):
+                for i, xc in enumerate(self.x_combos):
+                    xc.blockSignals(True)
+                    try:
+                        if hasattr(self, 'x_settings') and i < len(self.x_settings):
+                            self.x_settings[i]['col'].set(x_col)
+                        xc.set(x_col)
+                    finally:
+                        xc.blockSignals(False)
+
+        # 计算并更新 X 轴范围与标题
+        def _auto_range(cols):
+            vals = []
+            for c in cols:
+                if c in self.result_df.columns:
+                    arr = pd.to_numeric(self.result_df[c], errors='coerce').dropna().to_numpy(dtype=float)
+                    if arr.size > 0:
+                        vals.append(arr)
+            if not vals:
+                return None, None
+            all_v = np.concatenate(vals)
+            vmin, vmax = float(np.nanmin(all_v)), float(np.nanmax(all_v))
+            if np.isclose(vmin, vmax):
+                pad = max(1.0, abs(vmin) * 0.1)
+                return vmin - pad, vmax + pad
+            pad = (vmax - vmin) * 0.08
+            return vmin - pad, vmax + pad
+
+        def _fmt_bound(v):
+            if abs(v) >= 100:
+                return f"{v:.1f}"
+            if abs(v) >= 1:
+                return f"{v:.2f}"
+            return f"{v:.3g}"
+
+        if x_col in self.result_df.columns:
+            x_arr = pd.to_numeric(self.result_df[x_col], errors='coerce').dropna().to_numpy(dtype=float)
+            if x_arr.size > 0:
+                xmin, xmax = float(np.nanmin(x_arr)), float(np.nanmax(x_arr))
+                if np.isclose(xmin, xmax):
+                    xmax = xmin + 1.0
+                if hasattr(self, 'x_settings'):
+                    for xs_item in self.x_settings:
+                        xs_item['min'].set(_fmt_bound(xmin))
+                        xs_item['max'].set(_fmt_bound(xmax))
+                        xs_item['title'].set(x_title or x_col)
+        if x_title:
+            if hasattr(self, 'x_title') and hasattr(self.x_title, 'setText'):
+                self.x_title.setText(x_title)
+            elif hasattr(self, 'x_title') and hasattr(self.x_title, 'set'):
+                self.x_title.set(x_title)
+
+        # 清空并按目标列选中 Y1 / Y2，同时同步 self.y_selections
+        y2_cols = list(y2_cols) if y2_cols else []
+        y1_set = set(y1_cols or [])
+        y2_set = set(y2_cols)
+        synced_selections = [[], [], []]
+        for idx_lb, lb in enumerate(self.y_listboxes):
+            lb.blockSignals(True)
+            try:
+                lb.clearSelection()
+                target_set = y1_set if idx_lb == 0 else (y2_set if idx_lb == 1 else set())
+                if target_set:
+                    for row_i in range(lb.count()):
+                        it = lb.item(row_i)
+                        if it and it.text() in target_set:
+                            it.setSelected(True)
+                            synced_selections[idx_lb].append(it.text())
+            finally:
+                lb.blockSignals(False)
+        if hasattr(self, 'y_selections'):
+            for idx_s in range(min(len(self.y_selections), 3)):
+                self.y_selections[idx_s] = synced_selections[idx_s]
+
+        # 自动更新 Y1 / Y2 范围与标题
+        if len(self.y_settings) > 0:
+            y1_lo, y1_hi = _auto_range(y1_cols or [])
+            if y1_lo is not None and y1_hi is not None:
+                self.y_settings[0]['min'].set(_fmt_bound(y1_lo))
+                self.y_settings[0]['max'].set(_fmt_bound(y1_hi))
+            if y1_title:
+                self.y_settings[0]['title'].set(y1_title)
+        if len(self.y_settings) > 1:
+            if y2_cols:
+                y2_lo, y2_hi = _auto_range(y2_cols)
+                if y2_lo is not None and y2_hi is not None:
+                    self.y_settings[1]['min'].set(_fmt_bound(y2_lo))
+                    self.y_settings[1]['max'].set(_fmt_bound(y2_hi))
+                if y2_title:
+                    self.y_settings[1]['title'].set(y2_title)
+            else:
+                self.y_settings[1]['min'].set("")
+                self.y_settings[1]['max'].set("")
+
+        if sim_mode_key:
+            self._sync_gen_sim_bar(sim_mode_key, sim_view_idx)
+        if status_msg:
+            self.update_status(status_msg)
+        self.update_plot(force=True)
 
     def closeEvent(self, event):
         """窗口关闭时的清理工作"""

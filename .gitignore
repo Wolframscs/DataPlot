@@ -1,6 +1,6 @@
 # 排除所有子文件夹 (Ignore all directories)
 # /*/
-# !/TestData/
+# !/Battery Test/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -54,8 +54,11 @@ Publish_GitHub_Release.bat
 Scheme_Adaptive_Substep_Identify/
 Scheme_Adaptive_Substep_Para/
 
-# Temporary local notes and exported animations
+# Temporary local notes, docs, test data and exported animations
 TD.md
+docs/
+Battery Test/
+Peukert_Input_Example_LFP.csv
 FVM3D_Animation_*.mp4
 FVM3D_Animation_*.gif
 

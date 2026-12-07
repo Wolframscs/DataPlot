@@ -103,6 +103,10 @@ python Publish_GitHub_Release.py --build -v vX.Y.Z -m "版本说明信息"
 
 详细更新日志见 [CHANGELOG.md](file:///e:/Antigravity/DataPlot/DataPlot_QT/CHANGELOG.md)。
 
+- **v3.0.0 (2026-12-07)**：
+  - SIMULATION 架构重构为 `0D 统计模型` / `1D 热失控` / `3D 热仿真` 三分类切换按钮（默认进入 0D Peukert，输入表默认为空）；
+  - 新增 Peukert / 3D FVM 一键 `导入绘图` 至 GENERAL 与顶部 `模式选择`/`绘图选择` 快捷切换栏，修复多网格 `NaN` 断线问题；Y1/Y2/Y3 筛选框新增 `!关键词` 反向排除；
+  - 3D FVM 与 Peukert 均配备 `统一字体`、`统一字号` 及分项字号控制；FLOEFD 读取/图例/清洗导出统一截断“温度”后缀并按 `<原文件名>_Post_时间戳.xlsx` 命名；优化 BATTERY 面板拉伸对齐与模式切换 X/Y 默认值复位；同步更新中英文 README。
 - **v2.2.0 (2026-12-06)**：
   - 新增纯 NumPy 全温域 Peukert-Arrhenius 电池放电容量建模与预测模块（`DataPlot_peukert_engine.py`、`DataPlot_peukert_gui.py`、`Peukert_Eq.svg`）；
   - 重构 3D FVM 后处理 4 大视图，新增色标 $T_{\max}/T_{\min}/\Delta T$ 集成、1D 拖动时间游标（固定图例位置）、快照播放与 MP4/GIF 导出、统一字体选择与 5 项独立字号控制，默认首选恒定功率模式；

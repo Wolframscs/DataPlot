@@ -168,6 +168,8 @@ def _resolve_font_cfg(font_cfg: Optional[Dict[str, Any]] = None) -> Dict[str, An
 
 def _apply_plot_font_family(family: str):
     """Apply unified font family for both curves and contours with safe CJK fallback."""
+    import warnings
+    warnings.filterwarnings("ignore", message=r"Glyph .* missing from font.*")
     fam = (family or 'Microsoft YaHei').strip()
     chain = [fam]
     for fb in ('Microsoft YaHei', 'SimHei', 'DejaVu Sans'):

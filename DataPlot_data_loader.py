@@ -188,7 +188,11 @@ class DataLoaderMixin:
                         df = df.iloc[start_skip:].reset_index(drop=True)
                     
                     def clean_column_name(col):
-                        col = str(col)
+                        col = str(col).strip()
+                        if '温度' in col:
+                            prefix_t = col[:col.find('温度')].strip()
+                            if prefix_t:
+                                return prefix_t
                         if '（' not in col and '(' not in col:
                             return col
                         
@@ -218,6 +222,7 @@ class DataLoaderMixin:
                     result_df['Time'] = df.iloc[:, 0]
                     
                     # Only read the first column as Time, and subsequent non-time, non-empty columns as data
+                    seen_cols = {'Time'}
                     for col_idx in range(1, len(df.columns)):
                         col = df.columns[col_idx]
                         col_str = str(col).lower().strip()
@@ -225,7 +230,13 @@ class DataLoaderMixin:
                             continue
                         if any(x in col_str for x in ['时间', 'time', 'ʱ', '[s]', '(s)']):
                             continue
-                        result_df[col] = df.iloc[:, col_idx]
+                        unique_col = col
+                        dup_idx = 2
+                        while unique_col in seen_cols:
+                            unique_col = f"{col}_{dup_idx}"
+                            dup_idx += 1
+                        seen_cols.add(unique_col)
+                        result_df[unique_col] = df.iloc[:, col_idx]
                     
                     # Convert all columns to numeric types
                     for col in result_df.columns:
@@ -731,7 +742,11 @@ class DataLoaderMixin:
                 df = df.iloc[start_skip:].reset_index(drop=True)
                 
             def clean_column_name(col):
-                col = str(col)
+                col = str(col).strip()
+                if '温度' in col:
+                    prefix_t = col[:col.find('温度')].strip()
+                    if prefix_t:
+                        return prefix_t
                 if '（' not in col and '(' not in col:
                     return col
                 parts = col.split()
@@ -759,6 +774,7 @@ class DataLoaderMixin:
             result_df = pd.DataFrame()
             result_df['Time'] = df.iloc[:, 0]
             
+            seen_cols = {'Time'}
             for col_idx in range(1, len(df.columns)):
                 col = df.columns[col_idx]
                 col_str = str(col).lower().strip()
@@ -766,7 +782,13 @@ class DataLoaderMixin:
                     continue
                 if any(x in col_str for x in ['时间', 'time', 'ʱ', '[s]', '(s)']):
                     continue
-                result_df[col] = df.iloc[:, col_idx]
+                unique_col = col
+                dup_idx = 2
+                while unique_col in seen_cols:
+                    unique_col = f"{col}_{dup_idx}"
+                    dup_idx += 1
+                seen_cols.add(unique_col)
+                result_df[unique_col] = df.iloc[:, col_idx]
                 
             for col in result_df.columns:
                 result_df[col] = pd.to_numeric(result_df[col], errors='coerce')
@@ -782,9 +804,11 @@ class DataLoaderMixin:
                     cleaned_cols.append(c)
             save_df.columns = cleaned_cols
             
-            # 确定保存文件路径（参考 save_plot_data 的保存数据格式）
+            # 确定保存文件路径：与输入文件同名并添加 _Post_时间戳.xlsx
             save_dir = os.path.dirname(os.path.abspath(file_path)) if file_path else "."
-            file_name = os.path.join(save_dir, "FLOEFD_Plot_Data.xlsx")
+            base_name = os.path.splitext(os.path.basename(file_path))[0] if file_path else "FLOEFD_Plot_Data"
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            file_name = os.path.join(save_dir, f"{base_name}_Post_{timestamp}.xlsx")
             
             next_sheet = "sheet1"
             if os.path.exists(file_name):

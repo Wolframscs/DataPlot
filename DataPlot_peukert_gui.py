@@ -30,6 +30,7 @@ except ImportError:
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 
+from DataPlot_fvm3d_post import _apply_plot_font_family
 from DataPlot_peukert_engine import (
     CHEMISTRY_PRESETS,
     DEFAULT_LFP_EXAMPLE_ROWS,
@@ -328,47 +329,6 @@ class PeukertMixin:
         main_lay.addWidget(eq_box)
 
         # ------------------------------------------------------------------
-        # 1. Core Action Buttons (Run / Stop / Export Combined / Save & Load Config)
-        # ------------------------------------------------------------------
-        btn_grid = QGridLayout()
-        btn_grid.setSpacing(6)
-
-        self.pk_run_btn = QPushButton("开始计算")
-        self.pk_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold; padding: 6px;")
-        self.pk_run_btn.clicked.connect(self.start_peukert_ident)
-        btn_grid.addWidget(self.pk_run_btn, 0, 0)
-
-        self.pk_stop_btn = QPushButton("终止计算")
-        self.pk_stop_btn.setEnabled(False)
-        self.pk_stop_btn.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold; padding: 6px;")
-        self.pk_stop_btn.clicked.connect(self.stop_peukert_ident)
-        btn_grid.addWidget(self.pk_stop_btn, 0, 1)
-
-        self.pk_export_all_btn = QPushButton("保存数据")
-        self.pk_export_all_btn.setEnabled(False)
-        self.pk_export_all_btn.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 5px;")
-        self.pk_export_all_btn.setToolTip("一次性导出完整辨识报告、模型参数与所有绘图曲线数据 (.xlsx)")
-        self.pk_export_all_btn.clicked.connect(self.export_peukert_combined)
-        btn_grid.addWidget(self.pk_export_all_btn, 1, 0)
-
-        cfg_io_lay = QHBoxLayout()
-        cfg_io_lay.setSpacing(4)
-        self.pk_save_cfg_btn = QPushButton("保存配置")
-        self.pk_save_cfg_btn.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold; padding: 5px;")
-        self.pk_save_cfg_btn.setToolTip("将当前界面所有参数配置及测试参数输入表保存为 JSON 文件")
-        self.pk_save_cfg_btn.clicked.connect(self.save_peukert_config_json)
-        cfg_io_lay.addWidget(self.pk_save_cfg_btn)
-
-        self.pk_load_cfg_btn = QPushButton("导入配置")
-        self.pk_load_cfg_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold; padding: 5px;")
-        self.pk_load_cfg_btn.setToolTip("一键导入已保存的 JSON 配置文件，恢复全部参数与输入数据表")
-        self.pk_load_cfg_btn.clicked.connect(self.load_peukert_config_json)
-        cfg_io_lay.addWidget(self.pk_load_cfg_btn)
-        btn_grid.addLayout(cfg_io_lay, 1, 1)
-
-        main_lay.addLayout(btn_grid)
-
-        # ------------------------------------------------------------------
         # 2. Compact Summary Data Input Table (collapsible)
         # ------------------------------------------------------------------
         data_box = QGroupBox("测试参数输入表")
@@ -567,7 +527,7 @@ class PeukertMixin:
         # ------------------------------------------------------------------
         # 4. Visualization Switcher & Multi-Condition Capacity Predictor (collapsible)
         # ------------------------------------------------------------------
-        view_box = QGroupBox("模型后处理")
+        view_box = QGroupBox("计算后处理")
         view_box.setCheckable(True)
         view_box.setChecked(True)
         view_content = QWidget()
@@ -576,7 +536,49 @@ class PeukertMixin:
         view_grid.setHorizontalSpacing(6)
         view_grid.setVerticalSpacing(4)
 
-        view_grid.addWidget(QLabel("绘图选择:"), 0, 0)
+        # Core Action Buttons (2 rows x 3 columns) placed inside 计算后处理
+        btn_grid = QGridLayout()
+        btn_grid.setSpacing(5)
+
+        self.pk_run_btn = QPushButton("开始计算")
+        self.pk_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold; padding: 6px;")
+        self.pk_run_btn.clicked.connect(self.start_peukert_ident)
+        btn_grid.addWidget(self.pk_run_btn, 0, 0)
+
+        self.pk_stop_btn = QPushButton("终止计算")
+        self.pk_stop_btn.setEnabled(False)
+        self.pk_stop_btn.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold; padding: 6px;")
+        self.pk_stop_btn.clicked.connect(self.stop_peukert_ident)
+        btn_grid.addWidget(self.pk_stop_btn, 0, 1)
+
+        self.pk_export_all_btn = QPushButton("保存数据")
+        self.pk_export_all_btn.setEnabled(False)
+        self.pk_export_all_btn.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 6px;")
+        self.pk_export_all_btn.setToolTip("一次性导出完整辨识报告、模型参数与所有绘图曲线数据 (.xlsx)")
+        self.pk_export_all_btn.clicked.connect(self.export_peukert_combined)
+        btn_grid.addWidget(self.pk_export_all_btn, 0, 2)
+
+        self.pk_save_cfg_btn = QPushButton("保存配置")
+        self.pk_save_cfg_btn.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold; padding: 5px;")
+        self.pk_save_cfg_btn.setToolTip("将当前界面所有参数配置及测试参数输入表保存为 JSON 文件")
+        self.pk_save_cfg_btn.clicked.connect(self.save_peukert_config_json)
+        btn_grid.addWidget(self.pk_save_cfg_btn, 1, 0)
+
+        self.pk_load_cfg_btn = QPushButton("导入配置")
+        self.pk_load_cfg_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold; padding: 5px;")
+        self.pk_load_cfg_btn.setToolTip("一键导入已保存的 JSON 配置文件，恢复全部参数与输入数据表")
+        self.pk_load_cfg_btn.clicked.connect(self.load_peukert_config_json)
+        btn_grid.addWidget(self.pk_load_cfg_btn, 1, 1)
+
+        self.pk_import_plot_btn = QPushButton("导入绘图")
+        self.pk_import_plot_btn.setEnabled(False)
+        self.pk_import_plot_btn.setStyleSheet("background-color: #d97706; color: white; font-weight: bold; padding: 5px;")
+        self.pk_import_plot_btn.setToolTip("将当前视图对应的曲线数据导入 GENERAL 绘图面板，自动配置 X/Y 轴、标题与范围")
+        self.pk_import_plot_btn.clicked.connect(self.import_peukert_to_general)
+        btn_grid.addWidget(self.pk_import_plot_btn, 1, 2)
+        view_grid.addLayout(btn_grid, 0, 0, 1, 4)
+
+        view_grid.addWidget(QLabel("绘图选择:"), 1, 0)
         self.pk_view_combo = QComboBox()
         self.pk_view_combo.addItems([
             "多倍率/单温度矩阵",
@@ -586,26 +588,87 @@ class PeukertMixin:
             "误差与容量衰减分析",
         ])
         self.pk_view_combo.currentIndexChanged.connect(self._render_peukert_current_view)
-        view_grid.addWidget(self.pk_view_combo, 0, 1, 1, 3)
+        view_grid.addWidget(self.pk_view_combo, 1, 1, 1, 3)
 
-        view_grid.addWidget(QLabel("横轴变量:"), 1, 0)
+        view_grid.addWidget(QLabel("横轴变量:"), 2, 0)
         self.pk_xaxis_combo = QComboBox()
         self.pk_xaxis_combo.addItems(["放电倍率/C-rate", "放电电流/A"])
         self.pk_xaxis_combo.currentIndexChanged.connect(self._render_peukert_current_view)
-        view_grid.addWidget(self.pk_xaxis_combo, 1, 1)
+        view_grid.addWidget(self.pk_xaxis_combo, 2, 1)
 
-        view_grid.addWidget(QLabel("温度选择:"), 1, 2)
+        view_grid.addWidget(QLabel("温度选择:"), 2, 2)
         self.pk_single_temp_combo = QComboBox()
         self.pk_single_temp_combo.currentIndexChanged.connect(self._render_peukert_current_view)
-        view_grid.addWidget(self.pk_single_temp_combo, 1, 3)
+        view_grid.addWidget(self.pk_single_temp_combo, 2, 3)
+
+        # Unified font family & font size controls
+        pk_font_row = QHBoxLayout()
+        pk_font_row.setContentsMargins(0, 2, 0, 0)
+        pk_font_row.setSpacing(5)
+        pk_font_row.addWidget(QLabel("统一字体:"))
+        self.pk_font_family_combo = QComboBox()
+        self.pk_font_family_combo.addItems([
+            "Microsoft YaHei",
+            "SimSun",
+            "SimHei",
+            "KaiTi",
+            "FangSong",
+            "Arial",
+            "Times New Roman",
+            "Calibri",
+            "DejaVu Sans",
+        ])
+        self.pk_font_family_combo.setCurrentText("Microsoft YaHei")
+        self.pk_font_family_combo.currentIndexChanged.connect(self._render_peukert_current_view)
+        pk_font_row.addWidget(self.pk_font_family_combo, 1)
+
+        pk_font_row.addWidget(QLabel("统一字号:"))
+        self.pk_fs_uniform_edit = QLineEdit("")
+        self.pk_fs_uniform_edit.setPlaceholderText("留空按各项")
+        self.pk_fs_uniform_edit.setFixedWidth(74)
+        self.pk_fs_uniform_edit.setToolTip("填写数值后点击更新将统一覆盖全部文字字号；留空则按下方各项字号分别绘制")
+        self.pk_fs_uniform_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_font_row.addWidget(self.pk_fs_uniform_edit)
+        view_grid.addLayout(pk_font_row, 3, 0, 1, 4)
+
+        pk_fs_grid = QGridLayout()
+        pk_fs_grid.setContentsMargins(0, 2, 0, 2)
+        pk_fs_grid.setHorizontalSpacing(4)
+        pk_fs_grid.setVerticalSpacing(4)
+
+        pk_fs_grid.addWidget(QLabel("标题字号:"), 0, 0)
+        self.pk_fs_title_edit = QLineEdit("11.0")
+        self.pk_fs_title_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_grid.addWidget(self.pk_fs_title_edit, 0, 1)
+
+        pk_fs_grid.addWidget(QLabel("标签字号:"), 0, 2)
+        self.pk_fs_axis_edit = QLineEdit("10.5")
+        self.pk_fs_axis_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_grid.addWidget(self.pk_fs_axis_edit, 0, 3)
+
+        pk_fs_grid.addWidget(QLabel("刻度字号:"), 0, 4)
+        self.pk_fs_tick_edit = QLineEdit("9.5")
+        self.pk_fs_tick_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_grid.addWidget(self.pk_fs_tick_edit, 0, 5)
+
+        pk_fs_grid.addWidget(QLabel("图例字号:"), 1, 0)
+        self.pk_fs_legend_edit = QLineEdit("9.0")
+        self.pk_fs_legend_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_grid.addWidget(self.pk_fs_legend_edit, 1, 1)
+
+        self.pk_update_font_btn = QPushButton("更新")
+        self.pk_update_font_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
+        self.pk_update_font_btn.clicked.connect(self._render_peukert_current_view)
+        pk_fs_grid.addWidget(self.pk_update_font_btn, 1, 2, 1, 4)
+        view_grid.addLayout(pk_fs_grid, 4, 0, 1, 4)
 
         # Multi-temperature x Multi-rate batch predictor (delimited by 、)
-        view_grid.addWidget(QLabel("工况预测 T/℃:"), 2, 0)
+        view_grid.addWidget(QLabel("工况预测 T/℃:"), 5, 0)
         self.pk_pred_t_edit = QLineEdit("5、15、25")
         self.pk_pred_t_edit.setPlaceholderText("多个温度以、分割，如 5、15、25")
-        view_grid.addWidget(self.pk_pred_t_edit, 2, 1)
+        view_grid.addWidget(self.pk_pred_t_edit, 5, 1)
 
-        view_grid.addWidget(QLabel("倍率/C或电流/A:"), 2, 2)
+        view_grid.addWidget(QLabel("倍率/C或电流/A:"), 5, 2)
         pred_i_lay = QHBoxLayout()
         pred_i_lay.setSpacing(3)
         self.pk_pred_val_edit = QLineEdit("1、5、10")
@@ -615,18 +678,18 @@ class PeukertMixin:
         self.pk_pred_unit_combo.setFixedWidth(48)
         pred_i_lay.addWidget(self.pk_pred_val_edit)
         pred_i_lay.addWidget(self.pk_pred_unit_combo)
-        view_grid.addLayout(pred_i_lay, 2, 3)
+        view_grid.addLayout(pred_i_lay, 5, 3)
 
         self.pk_pred_btn = QPushButton("可用容量预测/Ah")
         self.pk_pred_btn.setEnabled(False)
         self.pk_pred_btn.clicked.connect(self._predict_peukert_point)
-        view_grid.addWidget(self.pk_pred_btn, 3, 0, 1, 2)
+        view_grid.addWidget(self.pk_pred_btn, 6, 0, 1, 2)
 
         self.pk_pred_save_btn = QPushButton("保存容量预测/Ah")
         self.pk_pred_save_btn.setEnabled(False)
         self.pk_pred_save_btn.setStyleSheet("background-color: #0f766e; color: white; font-weight: bold;")
         self.pk_pred_save_btn.clicked.connect(self.save_peukert_pred_excel)
-        view_grid.addWidget(self.pk_pred_save_btn, 3, 2, 1, 2)
+        view_grid.addWidget(self.pk_pred_save_btn, 6, 2, 1, 2)
 
         self.pk_pred_table = PeukertCopyPasteTable(0, 0)
         self.pk_pred_table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -634,7 +697,7 @@ class PeukertMixin:
         self.pk_pred_table.verticalHeader().setDefaultSectionSize(22)
         self.pk_pred_table.setMinimumHeight(85)
         self.pk_pred_table.setMaximumHeight(160)
-        view_grid.addWidget(self.pk_pred_table, 4, 0, 1, 4)
+        view_grid.addWidget(self.pk_pred_table, 7, 0, 1, 4)
 
         view_box_lay = QVBoxLayout(view_box)
         view_box_lay.setContentsMargins(4, 4, 4, 4)
@@ -665,8 +728,7 @@ class PeukertMixin:
         sum_box.toggled.connect(sum_content.setVisible)
         main_lay.addWidget(sum_box)
 
-        # Load built-in LFP example on startup for immediate usability
-        self._load_peukert_example_data(silent=True)
+        # Leave summary input table empty on startup; click "示例" to populate built-in LFP example
         return container
 
     # ------------------------------------------------------------------
@@ -900,6 +962,7 @@ class PeukertMixin:
         self.pk_run_btn.setEnabled(False)
         self.pk_stop_btn.setEnabled(True)
         self.pk_export_all_btn.setEnabled(False)
+        self.pk_import_plot_btn.setEnabled(False)
         self.pk_pred_btn.setEnabled(False)
         self.pk_pred_save_btn.setEnabled(False)
         self.peukert_last_pred_data = None
@@ -943,6 +1006,7 @@ class PeukertMixin:
         self.pk_run_btn.setEnabled(True)
         self.pk_stop_btn.setEnabled(False)
         self.pk_export_all_btn.setEnabled(True)
+        self.pk_import_plot_btn.setEnabled(True)
         self.pk_pred_btn.setEnabled(result.get("full_coupled_model") is not None or bool(result.get("fit_results")))
 
         # Populate single-temperature selector
@@ -1165,6 +1229,12 @@ class PeukertMixin:
                 "pred_temps": self.pk_pred_t_edit.text().strip(),
                 "pred_vals": self.pk_pred_val_edit.text().strip(),
                 "pred_unit": self.pk_pred_unit_combo.currentText(),
+                "font_family": self.pk_font_family_combo.currentText(),
+                "fs_uniform": self.pk_fs_uniform_edit.text().strip(),
+                "fs_title": self.pk_fs_title_edit.text().strip(),
+                "fs_axis": self.pk_fs_axis_edit.text().strip(),
+                "fs_tick": self.pk_fs_tick_edit.text().strip(),
+                "fs_legend": self.pk_fs_legend_edit.text().strip(),
             },
             "table_columns": list(self.PEUKERT_TABLE_HEADERS),
             "table_rows": table_rows,
@@ -1222,6 +1292,19 @@ class PeukertMixin:
             u_i = self.pk_pred_unit_combo.findText(str(post["pred_unit"]))
             if u_i >= 0:
                 self.pk_pred_unit_combo.setCurrentIndex(u_i)
+        if "font_family" in post:
+            f_i = self.pk_font_family_combo.findText(str(post["font_family"]))
+            if f_i >= 0:
+                self.pk_font_family_combo.setCurrentIndex(f_i)
+        for pkey, pedit in [
+            ("fs_uniform", self.pk_fs_uniform_edit),
+            ("fs_title", self.pk_fs_title_edit),
+            ("fs_axis", self.pk_fs_axis_edit),
+            ("fs_tick", self.pk_fs_tick_edit),
+            ("fs_legend", self.pk_fs_legend_edit),
+        ]:
+            if pkey in post:
+                pedit.setText(str(post[pkey]))
 
         if "table_rows" in data and isinstance(data["table_rows"], list):
             self._populate_peukert_table_from_rows(data["table_rows"])
@@ -1268,6 +1351,232 @@ class PeukertMixin:
             QMessageBox.critical(self, "导入失败", f"导入配置文件失败:\n{str(e)}")
 
     # ------------------------------------------------------------------
+    # Font Config & Import to General Plotting Panel
+    # ------------------------------------------------------------------
+    def _get_peukert_font_cfg(self) -> dict:
+        def _parse_fs(edit, default, lo=5.0, hi=28.0):
+            try:
+                return float(np.clip(float(edit.text().strip()), lo, hi))
+            except Exception:
+                return default
+        family = self.pk_font_family_combo.currentText() if hasattr(self, "pk_font_family_combo") else "Microsoft YaHei"
+        u_txt = self.pk_fs_uniform_edit.text().strip() if hasattr(self, "pk_fs_uniform_edit") else ""
+        if u_txt:
+            try:
+                u_val = float(np.clip(float(u_txt), 5.0, 28.0))
+                return {
+                    "title": u_val,
+                    "axis_label": u_val,
+                    "tick": u_val,
+                    "legend": u_val,
+                    "family": family,
+                    "uniform": True,
+                }
+            except Exception:
+                pass
+        return {
+            "title": _parse_fs(self.pk_fs_title_edit, 11.0),
+            "axis_label": _parse_fs(self.pk_fs_axis_edit, 10.5),
+            "tick": _parse_fs(self.pk_fs_tick_edit, 9.5),
+            "legend": _parse_fs(self.pk_fs_legend_edit, 9.0),
+            "family": family,
+            "uniform": False,
+        }
+
+    def import_peukert_to_general(self, view_idx=None):
+        """将指定 Peukert 视图的曲线数据整理为 General 格式并一键导入 GENERAL 绘图面板。"""
+        res = self.peukert_last_result
+        if not res:
+            QMessageBox.warning(self, "提示", "请先完成 Peukert 参数辨识计算后再导入绘图！")
+            return
+
+        if view_idx is None or isinstance(view_idx, bool):
+            view_idx = self.pk_view_combo.currentIndex()
+        else:
+            view_idx = int(view_idx)
+        use_crate = (self.pk_xaxis_combo.currentIndex() == 0)
+        x_col = "Discharge Rate/C" if use_crate else "Discharge Current/A"
+        df_all = res["df_input"]
+        c_nom = float(res["c_nom_ah"])
+        temp_info = res["temp_info"]
+
+        def _align_series(x_grid, series_map):
+            """Merge smooth curves (interpolated cleanly onto unified X) and discrete points onto a single sorted X column."""
+            all_x = [np.asarray(x_grid, dtype=float)]
+            for _, (xs, _) in series_map.items():
+                all_x.append(np.asarray(xs, dtype=float))
+            x_u = np.unique(np.round(np.concatenate(all_x), 6))
+            cols = {x_col: x_u}
+            for col_name, (xs, ys) in series_map.items():
+                xs_a = np.asarray(xs, dtype=float)
+                ys_a = np.asarray(ys, dtype=float)
+                order = np.argsort(xs_a)
+                xs_s = xs_a[order]
+                ys_s = ys_a[order]
+                if len(xs_s) >= 20:
+                    out_y = np.interp(x_u, xs_s, ys_s, left=np.nan, right=np.nan)
+                else:
+                    xs_r = np.round(xs_s, 6)
+                    out_y = np.full(x_u.shape, np.nan, dtype=float)
+                    idx_pos = np.searchsorted(x_u, xs_r)
+                    valid = (idx_pos >= 0) & (idx_pos < len(x_u))
+                    valid_idx = idx_pos[valid]
+                    match = np.isclose(x_u[valid_idx], xs_r[valid], atol=1e-6)
+                    out_y[valid_idx[match]] = ys_s[valid][match]
+                cols[col_name] = out_y
+            return pd.DataFrame(cols)
+
+        # Case 1: 全温域交叉验证矩阵 (view 2) -> 仅包含 LOTO 矩阵曲线 (如 3x3 = 9 条)
+        if view_idx == 2:
+            loto_folds = [f for f in res["loto_folds"] if f["Is_LOTO"]]
+            if not loto_folds:
+                QMessageBox.warning(self, "提示", "当前无全温域 LOTO 交叉验证数据。")
+                return
+            max_cr = float(df_all["C_rate"].max())
+            cr_grid = np.linspace(max(1e-3, float(df_all["C_rate"].min())), max_cr * 1.12, 200)
+            i_grid = cr_grid * c_nom
+            x_grid = cr_grid if use_crate else i_grid
+            series_map = {}
+            df_sum = res["df_loto_summary"]
+            for r_idx, fold in enumerate(loto_folds):
+                fid = fold["Fold_ID"]
+                val_lbl = fold["Val_Temps"][0] if fold.get("Val_Temps") else f"F{r_idx+1}"
+                model_f = res["loto_models"][fid]
+                for t_degC, t_label in temp_info:
+                    row_s = df_sum[(df_sum["Fold_ID"] == fid) & (df_sum["Eval_Temp"] == t_label)]
+                    tag = "TRAIN" if (not row_s.empty and row_s.iloc[0]["Role"] == "Train") else "VAL"
+                    c_curve = model_f.predict(i_grid, np.full_like(i_grid, t_degC + 273.15))
+                    cname = f"Fold{r_idx+1}(Val {val_lbl}) @ {t_label} [{tag}]"
+                    series_map[cname] = (x_grid, c_curve)
+            df_out = _align_series(x_grid, series_map)
+            default_y1 = list(series_map.keys())
+            self.import_dataframe_to_general(
+                df_out,
+                x_col=x_col,
+                y1_cols=default_y1,
+                x_title=x_col,
+                y1_title="Released Capacity/Ah",
+                status_msg=f"[导入绘图] 已将 Peukert 全温域交叉验证矩阵（共 {len(series_map)} 条可选）导入 GENERAL 面板。",
+                sim_mode_key="peukert",
+                sim_view_idx=2,
+            )
+            return
+
+        # Case 2: 全温域交叉验证曲线 (view 3) -> 仅包含各温度实验与耦合模型曲线 (如 3 温 x 2 = 6 条)
+        if view_idx == 3:
+            model_full = res.get("full_coupled_model")
+            max_cr = float(df_all["C_rate"].max())
+            cr_grid = np.linspace(max(1e-3, float(df_all["C_rate"].min())), max_cr * 1.12, 200)
+            i_grid = cr_grid * c_nom
+            x_grid = cr_grid if use_crate else i_grid
+            series_map = {}
+            for t_degC, t_label in temp_info:
+                sub_ev = df_all[df_all["T_degC"] == t_degC].sort_values("I_A")
+                x_ev = sub_ev["C_rate"].values if use_crate else sub_ev["I_A"].values
+                series_map[f"Test @ {t_label}"] = (x_ev, sub_ev["Cap_Ah"].values)
+                if model_full is not None:
+                    c_pred = model_full.predict(i_grid, np.full_like(i_grid, t_degC + 273.15))
+                    series_map[f"Coupled Model @ {t_label}"] = (x_grid, c_pred)
+            df_out = _align_series(x_grid, series_map)
+            default_y1 = list(series_map.keys())
+            self.import_dataframe_to_general(
+                df_out,
+                x_col=x_col,
+                y1_cols=default_y1,
+                x_title=x_col,
+                y1_title="Released Capacity/Ah",
+                status_msg=f"[导入绘图] 已将 Peukert 全温域交叉验证曲线（共 {len(series_map)} 条可选）导入 GENERAL 面板。",
+                sim_mode_key="peukert",
+                sim_view_idx=3,
+            )
+            return
+
+        # Case 3: 多倍率/单温度矩阵 (view 0: 全部温度 12 条) 或 单温度曲线 (view 1: 当前选中温度 4 条)
+        if view_idx in (0, 1):
+            fit_results = res["fit_results"]
+            if not fit_results:
+                QMessageBox.warning(self, "提示", "当前无可用的单温度拟合曲线数据。")
+                return
+            sel_t = self.pk_single_temp_combo.currentText()
+            if view_idx == 1 and sel_t not in fit_results:
+                sel_t = next(iter(fit_results.keys()))
+            first_r = fit_results[sel_t] if (view_idx == 1 and sel_t in fit_results) else next(iter(fit_results.values()))
+            x_grid = first_r["cr_grid"] if use_crate else first_r["i_grid"]
+            series_map = {}
+            default_y1 = []
+            for _, t_label in temp_info:
+                if t_label not in fit_results:
+                    continue
+                if view_idx == 1 and t_label != sel_t:
+                    continue
+                r = fit_results[t_label]
+                x_e = r["C_rate_exp"] if use_crate else r["I_exp"]
+                x_g = r["cr_grid"] if use_crate else r["i_grid"]
+                k_test = f"Test @ {t_label}"
+                k_c1 = f"经典 Peukert @ {t_label}"
+                k_c3 = f"广义 Peukert @ {t_label}"
+                k_c8 = f"改进广义 Peukert @ {t_label}"
+                series_map[k_test] = (x_e, r["C_exp"])
+                series_map[k_c1] = (x_g, r["c1_grid"])
+                series_map[k_c3] = (x_g, r["c3_grid"])
+                series_map[k_c8] = (x_g, r["c8_grid"])
+                if view_idx == 1:
+                    default_y1.extend([k_test, k_c1, k_c3, k_c8])
+                else:
+                    default_y1.extend([k_test, k_c8])
+            if not default_y1:
+                default_y1 = list(series_map.keys())[:4]
+            df_out = _align_series(x_grid, series_map)
+            self.import_dataframe_to_general(
+                df_out,
+                x_col=x_col,
+                y1_cols=default_y1,
+                x_title=x_col,
+                y1_title="Released Capacity/Ah",
+                status_msg=f"[导入绘图] 已将 Peukert 单温曲线（共 {len(series_map)} 条可选，默认选中 {len(default_y1)} 条）导入 GENERAL 面板。",
+                sim_mode_key="peukert",
+                sim_view_idx=view_idx,
+            )
+            return
+
+        # Case 4: 误差与容量衰减分析 (view 4)
+        df_pw = res["df_pointwise"]
+        if df_pw.empty:
+            QMessageBox.warning(self, "提示", "当前无逐点误差与容量衰减数据。")
+            return
+        series_map = {}
+        y1_cols, y2_cols = [], []
+        all_x = []
+        for _, t_label in temp_info:
+            sub = df_pw[df_pw["Temp"] == t_label].sort_values("I_A")
+            if sub.empty:
+                continue
+            xv = sub["C_rate"].values if use_crate else sub["I_A"].values
+            all_x.append(xv)
+            k_ed = f"Exp Drop @ {t_label} (%)"
+            k_pd = f"Pred Drop @ {t_label} (%)"
+            k_res = f"Residual @ {t_label} (mAh)"
+            series_map[k_ed] = (xv, sub["Drop_Exp_pct"].values)
+            series_map[k_pd] = (xv, sub["Eq8_Drop_Pred_pct"].values)
+            series_map[k_res] = (xv, sub["Eq8_Err_Ah"].values * 1000.0)
+            y1_cols.extend([k_ed, k_pd])
+            y2_cols.append(k_res)
+        x_grid = np.unique(np.concatenate(all_x)) if all_x else np.array([0.0])
+        df_out = _align_series(x_grid, series_map)
+        self.import_dataframe_to_general(
+            df_out,
+            x_col=x_col,
+            y1_cols=y1_cols,
+            y2_cols=y2_cols,
+            x_title=x_col,
+            y1_title="Capacity Drop/%",
+            y2_title="Residual/mAh",
+            status_msg=f"[导入绘图] 已将 Peukert 误差与容量衰减曲线（共 {len(series_map)} 条可选）导入 GENERAL 面板。",
+            sim_mode_key="peukert",
+            sim_view_idx=4,
+        )
+
+    # ------------------------------------------------------------------
     # Matplotlib Rendering on Right Canvas
     # ------------------------------------------------------------------
     def _render_peukert_current_view(self):
@@ -1278,33 +1587,38 @@ class PeukertMixin:
         view_idx = self.pk_view_combo.currentIndex()
         use_crate = (self.pk_xaxis_combo.currentIndex() == 0)
         x_label = "Discharge Rate /C" if use_crate else "Discharge Current /A"
+        fc = self._get_peukert_font_cfg()
+        _apply_plot_font_family(fc["family"])
 
         self.fig.clear()
         try:
             if view_idx == 0:
-                self._plot_peukert_overview(res, use_crate, x_label)
+                self._plot_peukert_overview(res, use_crate, x_label, fc)
             elif view_idx == 1:
-                self._plot_peukert_single_detail(res, use_crate, x_label)
+                self._plot_peukert_single_detail(res, use_crate, x_label, fc)
             elif view_idx == 2:
-                self._plot_peukert_loto_matrix(res, use_crate, x_label)
+                self._plot_peukert_loto_matrix(res, use_crate, x_label, fc)
             elif view_idx == 3:
-                self._plot_peukert_coupled_family(res, use_crate, x_label)
+                self._plot_peukert_coupled_family(res, use_crate, x_label, fc)
             elif view_idx == 4:
-                self._plot_peukert_error_analysis(res, use_crate, x_label)
-            self.fig.tight_layout()
+                self._plot_peukert_error_analysis(res, use_crate, x_label, fc)
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                self.fig.tight_layout()
             self.canvas.draw_idle()
         except Exception as e:
             if hasattr(self, "logger"):
                 self.logger.error(f"Peukert 绘图渲染异常: {str(e)}")
 
-    def _plot_peukert_overview(self, res, use_crate, x_label):
+    def _plot_peukert_overview(self, res, use_crate, x_label, fc):
         fit_results = res["fit_results"]
         eq11 = res.get("eq11_params")
         n_temps = len(fit_results)
         n_panels = n_temps + (1 if eq11 is not None else 0)
         if n_panels == 0:
             ax = self.fig.add_subplot(111)
-            ax.text(0.5, 0.5, "未启用单温对比或 Eq.(11) 拟合", ha="center", va="center")
+            ax.text(0.5, 0.5, "未启用单温对比或 Eq.(11) 拟合", ha="center", va="center", fontsize=fc["title"])
             return
 
         ncols = 2 if n_panels > 1 else 1
@@ -1327,13 +1641,14 @@ class PeukertMixin:
                 label=f"改进广义 Err={r['Eq8_stats']['RelErr_pct']:.2f}% (RMSE={r['Eq8_stats']['RMSE_Ah']:.3f}Ah)"
             )
             r_str = f" | R_inv={r['R_inv_mOhm']:.1f} mOhm" if pd.notna(r["R_inv_mOhm"]) else ""
-            ax.set_title(f"{sample} @ {t_label}{r_str}", fontsize=11, fontweight="bold")
-            ax.set_xlabel(x_label, fontsize=10)
-            ax.set_ylabel("Released Capacity /Ah", fontsize=10)
+            ax.set_title(f"{sample} @ {t_label}{r_str}", fontsize=fc["title"], fontweight="bold")
+            ax.set_xlabel(x_label, fontsize=fc["axis_label"])
+            ax.set_ylabel("Released Capacity /Ah", fontsize=fc["axis_label"])
+            ax.tick_params(labelsize=fc["tick"])
             y_lo = max(-0.05 * float(np.max(r["C_exp"])), float(np.min(r["C_exp"])) * 0.85)
             ax.set_ylim(y_lo, float(np.max(r["C_exp"])) * 1.12)
             ax.grid(True, ls="--", alpha=0.5)
-            ax.legend(loc="best", fontsize=8.5)
+            ax.legend(loc="best", fontsize=fc["legend"])
 
         if eq11 is not None:
             ax4 = self.fig.add_subplot(nrows, ncols, n_temps + 1)
@@ -1345,19 +1660,20 @@ class PeukertMixin:
             )
             ax4.set_title(
                 f"{sample} Temperature Dependence (K_T={eq11['K_T']:.3f}, beta={eq11['beta']:.3f})",
-                fontsize=10.5, fontweight="bold"
+                fontsize=fc["title"], fontweight="bold"
             )
-            ax4.set_xlabel("Temperature [°C]", fontsize=10)
-            ax4.set_ylabel("Released Capacity /Ah", fontsize=10)
+            ax4.set_xlabel("Temperature [°C]", fontsize=fc["axis_label"])
+            ax4.set_ylabel("Released Capacity /Ah", fontsize=fc["axis_label"])
+            ax4.tick_params(labelsize=fc["tick"])
             ax4.grid(True, ls="--", alpha=0.5)
-            ax4.legend(loc="lower right", fontsize=8.5)
+            ax4.legend(loc="lower right", fontsize=fc["legend"])
 
-    def _plot_peukert_single_detail(self, res, use_crate, x_label):
+    def _plot_peukert_single_detail(self, res, use_crate, x_label, fc):
         fit_results = res["fit_results"]
         t_label = self.pk_single_temp_combo.currentText()
         if t_label not in fit_results:
             ax = self.fig.add_subplot(111)
-            ax.text(0.5, 0.5, "无可用的单温拟合结果", ha="center", va="center")
+            ax.text(0.5, 0.5, "无可用的单温拟合结果", ha="center", va="center", fontsize=fc["title"])
             return
         r = fit_results[t_label]
         ax = self.fig.add_subplot(111)
@@ -1375,18 +1691,19 @@ class PeukertMixin:
         r_str = f", R_inv={r['R_inv_mOhm']:.2f} mOhm" if pd.notna(r["R_inv_mOhm"]) else ""
         ax.set_title(
             f"{res['sample_name']} @ {t_label}  [C_m={st['C_m']:.3f} Ah, i0={st['i0']:.2f} A, i1={st['i1']:.2f} A, n={st['n']:.3f}{r_str}]",
-            fontsize=11.5, fontweight="bold"
+            fontsize=fc["title"], fontweight="bold"
         )
-        ax.set_xlabel(x_label, fontsize=11)
-        ax.set_ylabel("Released Capacity /Ah", fontsize=11)
+        ax.set_xlabel(x_label, fontsize=fc["axis_label"])
+        ax.set_ylabel("Released Capacity /Ah", fontsize=fc["axis_label"])
+        ax.tick_params(labelsize=fc["tick"])
         ax.grid(True, ls="--", alpha=0.55)
-        ax.legend(loc="best", fontsize=10)
+        ax.legend(loc="best", fontsize=fc["legend"])
 
-    def _plot_peukert_loto_matrix(self, res, use_crate, x_label):
+    def _plot_peukert_loto_matrix(self, res, use_crate, x_label, fc):
         loto_folds = [f for f in res["loto_folds"] if f["Is_LOTO"]]
         if not loto_folds:
             ax = self.fig.add_subplot(111)
-            ax.text(0.5, 0.5, "全温域 LOTO 留一验证至少需要 3 个温度点（当前数据不满足或未勾选）", ha="center", va="center", fontsize=11)
+            ax.text(0.5, 0.5, "全温域 LOTO 留一验证至少需要 3 个温度点（当前数据不满足或未勾选）", ha="center", va="center", fontsize=fc["title"])
             return
 
         temp_info = res["temp_info"]
@@ -1403,9 +1720,10 @@ class PeukertMixin:
         y_max = float(df_all["Cap_Ah"].max()) * 1.12
 
         compact = (nrows >= 4 or ncols >= 4)
-        title_fs = 7.5 if compact else 9.5
-        label_fs = 7.5 if compact else 9.0
-        leg_fs = 6.5 if compact else 7.5
+        title_fs = fc["title"] if fc.get("uniform") else (max(6.5, fc["title"] - 2.0) if compact else fc["title"])
+        label_fs = fc["axis_label"] if fc.get("uniform") else (max(6.5, fc["axis_label"] - 2.0) if compact else fc["axis_label"])
+        tick_fs = fc["tick"] if fc.get("uniform") else (max(6.0, fc["tick"] - 1.5) if compact else fc["tick"])
+        leg_fs = fc["legend"] if fc.get("uniform") else (max(6.0, fc["legend"] - 1.5) if compact else fc["legend"])
 
         for r_idx, fold in enumerate(loto_folds):
             fid = fold["Fold_ID"]
@@ -1441,6 +1759,7 @@ class PeukertMixin:
                     color="#B22222" if not is_train else "#1A1A1A"
                 )
                 ax.set_ylim(-0.04 * y_max, y_max)
+                ax.tick_params(labelsize=tick_fs)
                 ax.grid(True, ls="--", alpha=0.5)
                 if not compact or not is_train:
                     ax.legend(loc="lower left", fontsize=leg_fs)
@@ -1449,11 +1768,11 @@ class PeukertMixin:
                 if c_idx == 0:
                     ax.set_ylabel(row_ylabel, fontsize=label_fs)
 
-    def _plot_peukert_coupled_family(self, res, use_crate, x_label):
+    def _plot_peukert_coupled_family(self, res, use_crate, x_label, fc):
         model = res.get("full_coupled_model")
         if model is None:
             ax = self.fig.add_subplot(111)
-            ax.text(0.5, 0.5, "未生成 Arrhenius 全温耦合模型（需 >=2 个温度并勾选 Arrhenius 验证）", ha="center", va="center")
+            ax.text(0.5, 0.5, "未生成 Arrhenius 全温耦合模型（需 >=2 个温度并勾选 Arrhenius 验证）", ha="center", va="center", fontsize=fc["title"])
             return
         ax = self.fig.add_subplot(111)
         df_all = res["df_input"]
@@ -1479,18 +1798,19 @@ class PeukertMixin:
         ax.set_title(
             f"{res['sample_name']} Arrhenius-Coupled Family "
             f"[i0_ref={model.i0_ref:.1f}A, i1_ref={model.i1_ref:.1f}A, n={model.n:.2f}, Ea0={model.Ea0_kJ:.1f}, Ea1={model.Ea1_kJ:.1f} kJ/mol]",
-            fontsize=10.5, fontweight="bold"
+            fontsize=fc["title"], fontweight="bold"
         )
-        ax.set_xlabel(x_label, fontsize=11)
-        ax.set_ylabel("Released Capacity /Ah", fontsize=11)
+        ax.set_xlabel(x_label, fontsize=fc["axis_label"])
+        ax.set_ylabel("Released Capacity /Ah", fontsize=fc["axis_label"])
+        ax.tick_params(labelsize=fc["tick"])
         ax.grid(True, ls="--", alpha=0.55)
-        ax.legend(test_handles + model_handles, test_labels + model_labels, loc="best", fontsize=9, ncol=2)
+        ax.legend(test_handles + model_handles, test_labels + model_labels, loc="best", fontsize=fc["legend"], ncol=2)
 
-    def _plot_peukert_error_analysis(self, res, use_crate, x_label):
+    def _plot_peukert_error_analysis(self, res, use_crate, x_label, fc):
         df_pw = res["df_pointwise"]
         if df_pw.empty:
             ax = self.fig.add_subplot(111)
-            ax.text(0.5, 0.5, "无逐点验证数据（请先勾选单温对比）", ha="center", va="center")
+            ax.text(0.5, 0.5, "无逐点验证数据（请先勾选单温对比）", ha="center", va="center", fontsize=fc["title"])
             return
         ax1 = self.fig.add_subplot(1, 2, 1)
         ax2 = self.fig.add_subplot(1, 2, 2)
@@ -1506,15 +1826,17 @@ class PeukertMixin:
             ax1.plot(x_vals, sub["Eq8_Drop_Pred_pct"].values, "s--", color=col, lw=1.6, alpha=0.75, label=f"Pred Drop @ {t_label}")
             ax2.plot(x_vals, sub["Eq8_Err_Ah"].values * 1000.0, "o-", color=col, lw=1.8, label=f"Residual @ {t_label}")
 
-        ax1.set_title("Capacity Drop vs Low-Rate Baseline /%", fontsize=11, fontweight="bold")
-        ax1.set_xlabel(x_label, fontsize=10)
-        ax1.set_ylabel("Capacity Drop /%", fontsize=10)
+        ax1.set_title("Capacity Drop vs Low-Rate Baseline /%", fontsize=fc["title"], fontweight="bold")
+        ax1.set_xlabel(x_label, fontsize=fc["axis_label"])
+        ax1.set_ylabel("Capacity Drop /%", fontsize=fc["axis_label"])
+        ax1.tick_params(labelsize=fc["tick"])
         ax1.grid(True, ls="--", alpha=0.5)
-        ax1.legend(loc="best", fontsize=8)
+        ax1.legend(loc="best", fontsize=fc["legend"])
 
         ax2.axhline(0.0, color="black", lw=1.0, ls="--")
-        ax2.set_title("Pointwise Prediction Residual /mAh", fontsize=11, fontweight="bold")
-        ax2.set_xlabel(x_label, fontsize=10)
-        ax2.set_ylabel("C_pred - C_exp /mAh", fontsize=10)
+        ax2.set_title("Pointwise Prediction Residual /mAh", fontsize=fc["title"], fontweight="bold")
+        ax2.set_xlabel(x_label, fontsize=fc["axis_label"])
+        ax2.set_ylabel("C_pred - C_exp /mAh", fontsize=fc["axis_label"])
+        ax2.tick_params(labelsize=fc["tick"])
         ax2.grid(True, ls="--", alpha=0.5)
-        ax2.legend(loc="best", fontsize=8.5)
+        ax2.legend(loc="best", fontsize=fc["legend"])

@@ -103,37 +103,6 @@ class FVM3DMixin:
         main_lay.setSpacing(6)
 
         # ------------------------------------------------------------------
-        # 0. Action Buttons
-        # ------------------------------------------------------------------
-        btn_grid = QGridLayout()
-        btn_grid.setSpacing(6)
-
-        self.fvm3d_run_btn = QPushButton("开始计算")
-        self.fvm3d_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold; padding: 6px;")
-        self.fvm3d_run_btn.clicked.connect(self.start_fvm3d_sim)
-        btn_grid.addWidget(self.fvm3d_run_btn, 0, 0)
-
-        self.fvm3d_stop_btn = QPushButton("终止计算")
-        self.fvm3d_stop_btn.setEnabled(False)
-        self.fvm3d_stop_btn.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold; padding: 6px;")
-        self.fvm3d_stop_btn.clicked.connect(self.stop_fvm3d_sim)
-        btn_grid.addWidget(self.fvm3d_stop_btn, 0, 1)
-
-        self.fvm3d_export_excel_btn = QPushButton("保存数据(XLSX)")
-        self.fvm3d_export_excel_btn.setEnabled(False)
-        self.fvm3d_export_excel_btn.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 5px;")
-        self.fvm3d_export_excel_btn.clicked.connect(self.export_fvm3d_excel)
-        btn_grid.addWidget(self.fvm3d_export_excel_btn, 1, 0)
-
-        self.fvm3d_export_vtk_btn = QPushButton("保存数据(VTK)")
-        self.fvm3d_export_vtk_btn.setEnabled(False)
-        self.fvm3d_export_vtk_btn.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold; padding: 5px;")
-        self.fvm3d_export_vtk_btn.clicked.connect(self.export_fvm3d_vtk)
-        btn_grid.addWidget(self.fvm3d_export_vtk_btn, 1, 1)
-
-        main_lay.addLayout(btn_grid)
-
-        # ------------------------------------------------------------------
         # 1. Heat Source Configuration (All 4 Modes)
         # ------------------------------------------------------------------
         q_box = QGroupBox("产热功率")
@@ -315,13 +284,56 @@ class FVM3DMixin:
         # ------------------------------------------------------------------
         # 4. Postprocessing Views, ColorMap & Time Slider
         # ------------------------------------------------------------------
-        post_box = QGroupBox("3D FVM 后处理")
+        post_box = QGroupBox("计算后处理")
         pg = QGridLayout(post_box)
         pg.setContentsMargins(6, 6, 6, 6)
         pg.setHorizontalSpacing(6)
         pg.setVerticalSpacing(4)
 
-        pg.addWidget(QLabel("当前视图:"), 0, 0)
+        # Action Buttons (2 rows x 3 columns) placed inside 计算后处理
+        btn_grid = QGridLayout()
+        btn_grid.setSpacing(5)
+
+        self.fvm3d_run_btn = QPushButton("开始计算")
+        self.fvm3d_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold; padding: 6px;")
+        self.fvm3d_run_btn.clicked.connect(self.start_fvm3d_sim)
+        btn_grid.addWidget(self.fvm3d_run_btn, 0, 0)
+
+        self.fvm3d_stop_btn = QPushButton("终止计算")
+        self.fvm3d_stop_btn.setEnabled(False)
+        self.fvm3d_stop_btn.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold; padding: 6px;")
+        self.fvm3d_stop_btn.clicked.connect(self.stop_fvm3d_sim)
+        btn_grid.addWidget(self.fvm3d_stop_btn, 0, 1)
+
+        self.fvm3d_export_excel_btn = QPushButton("保存数据")
+        self.fvm3d_export_excel_btn.setEnabled(False)
+        self.fvm3d_export_excel_btn.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 6px;")
+        self.fvm3d_export_excel_btn.setToolTip("导出 3D FVM 温度统计演化表 (.xlsx)")
+        self.fvm3d_export_excel_btn.clicked.connect(self.export_fvm3d_excel)
+        btn_grid.addWidget(self.fvm3d_export_excel_btn, 0, 2)
+
+        self.fvm3d_export_vtk_btn = QPushButton("保存VTK")
+        self.fvm3d_export_vtk_btn.setEnabled(False)
+        self.fvm3d_export_vtk_btn.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold; padding: 5px;")
+        self.fvm3d_export_vtk_btn.setToolTip("导出当前时刻 ParaView 3D 温度场 (.vtk)")
+        self.fvm3d_export_vtk_btn.clicked.connect(self.export_fvm3d_vtk)
+        btn_grid.addWidget(self.fvm3d_export_vtk_btn, 1, 0)
+
+        self.fvm3d_report_btn = QPushButton("保存报告")
+        self.fvm3d_report_btn.setEnabled(False)
+        self.fvm3d_report_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold; padding: 5px;")
+        self.fvm3d_report_btn.clicked.connect(self.export_fvm3d_report)
+        btn_grid.addWidget(self.fvm3d_report_btn, 1, 1)
+
+        self.fvm3d_import_plot_btn = QPushButton("导入绘图")
+        self.fvm3d_import_plot_btn.setEnabled(False)
+        self.fvm3d_import_plot_btn.setStyleSheet("background-color: #d97706; color: white; font-weight: bold; padding: 5px;")
+        self.fvm3d_import_plot_btn.setToolTip("将 3D FVM 温度/温差/产热功率曲线直接导入 GENERAL 绘图面板进行自定义绘图")
+        self.fvm3d_import_plot_btn.clicked.connect(self.import_fvm3d_to_general)
+        btn_grid.addWidget(self.fvm3d_import_plot_btn, 1, 2)
+        pg.addLayout(btn_grid, 0, 0, 1, 4)
+
+        pg.addWidget(QLabel("当前视图:"), 1, 0)
         self.fvm3d_view_combo = QComboBox()
         self.fvm3d_view_combo.addItems([
             "1D 实体温度曲线",
@@ -330,14 +342,14 @@ class FVM3DMixin:
             "3D 实体/正交剖切云图",
         ])
         self.fvm3d_view_combo.currentIndexChanged.connect(self.render_fvm3d_view)
-        pg.addWidget(self.fvm3d_view_combo, 0, 1, 1, 3)
+        pg.addWidget(self.fvm3d_view_combo, 1, 1, 1, 3)
 
-        pg.addWidget(QLabel("云图色谱:"), 1, 0)
+        pg.addWidget(QLabel("云图色谱:"), 2, 0)
         self.fvm3d_cmap_combo = QComboBox()
         self.fvm3d_cmap_combo.addItems(self.fvm3d_cmap_options)
         self.fvm3d_cmap_combo.setCurrentText("jet")
         self.fvm3d_cmap_combo.currentIndexChanged.connect(self.render_fvm3d_view)
-        pg.addWidget(self.fvm3d_cmap_combo, 1, 1)
+        pg.addWidget(self.fvm3d_cmap_combo, 2, 1)
 
         chk_row = QHBoxLayout()
         chk_row.setSpacing(6)
@@ -352,12 +364,12 @@ class FVM3DMixin:
         self.fvm3d_show_mesh_chk.setToolTip("默认关闭以显示平滑连续温度云图；勾选后叠加表面网格线")
         self.fvm3d_show_mesh_chk.stateChanged.connect(self.render_fvm3d_view)
         chk_row.addWidget(self.fvm3d_show_mesh_chk)
-        pg.addLayout(chk_row, 1, 2, 1, 2)
+        pg.addLayout(chk_row, 2, 2, 1, 2)
 
         # Unified font family & font size controls for all plot text elements + Update button
         font_fam_row = QHBoxLayout()
         font_fam_row.setContentsMargins(0, 2, 0, 0)
-        font_fam_row.setSpacing(6)
+        font_fam_row.setSpacing(5)
         font_fam_row.addWidget(QLabel("统一字体:"))
         self.fvm3d_font_family_combo = QComboBox()
         self.fvm3d_font_family_combo.addItems([
@@ -374,7 +386,15 @@ class FVM3DMixin:
         self.fvm3d_font_family_combo.setCurrentText("Microsoft YaHei")
         self.fvm3d_font_family_combo.currentIndexChanged.connect(self.render_fvm3d_view)
         font_fam_row.addWidget(self.fvm3d_font_family_combo, 1)
-        pg.addLayout(font_fam_row, 2, 0, 1, 4)
+
+        font_fam_row.addWidget(QLabel("统一字号:"))
+        self.fvm3d_fs_uniform_edit = QLineEdit("")
+        self.fvm3d_fs_uniform_edit.setPlaceholderText("留空按各项")
+        self.fvm3d_fs_uniform_edit.setFixedWidth(74)
+        self.fvm3d_fs_uniform_edit.setToolTip("填写数值后点击更新将统一覆盖全部文字字号；留空则按下方各项字号分别绘制")
+        self.fvm3d_fs_uniform_edit.returnPressed.connect(self.render_fvm3d_view)
+        font_fam_row.addWidget(self.fvm3d_fs_uniform_edit)
+        pg.addLayout(font_fam_row, 3, 0, 1, 4)
 
         fs_grid = QGridLayout()
         fs_grid.setContentsMargins(0, 2, 0, 2)
@@ -411,16 +431,16 @@ class FVM3DMixin:
         self.fvm3d_update_font_btn.clicked.connect(self.render_fvm3d_view)
         fs_grid.addWidget(self.fvm3d_update_font_btn, 1, 4, 1, 2)
 
-        pg.addLayout(fs_grid, 3, 0, 1, 4)
+        pg.addLayout(fs_grid, 4, 0, 1, 4)
 
         self.fvm3d_snap_lbl = QLabel("时刻: -")
-        pg.addWidget(self.fvm3d_snap_lbl, 4, 0, 1, 1)
+        pg.addWidget(self.fvm3d_snap_lbl, 5, 0, 1, 1)
 
         self.fvm3d_snap_slider = QSlider(Qt.Horizontal)
         self.fvm3d_snap_slider.setRange(0, 0)
         self.fvm3d_snap_slider.setEnabled(False)
         self.fvm3d_snap_slider.valueChanged.connect(self._on_fvm3d_snap_changed)
-        pg.addWidget(self.fvm3d_snap_slider, 4, 1, 1, 3)
+        pg.addWidget(self.fvm3d_snap_slider, 5, 1, 1, 3)
 
         # Playback & animation export controls
         play_lay = QHBoxLayout()
@@ -442,12 +462,7 @@ class FVM3DMixin:
         self.fvm3d_export_video_btn.setStyleSheet("background-color: #0f766e; color: white; font-weight: bold;")
         self.fvm3d_export_video_btn.clicked.connect(self.export_fvm3d_animation)
         play_lay.addWidget(self.fvm3d_export_video_btn, 1)
-        pg.addLayout(play_lay, 5, 0, 1, 4)
-
-        self.fvm3d_report_btn = QPushButton("保存报告")
-        self.fvm3d_report_btn.setEnabled(False)
-        self.fvm3d_report_btn.clicked.connect(self.export_fvm3d_report)
-        pg.addWidget(self.fvm3d_report_btn, 6, 0, 1, 4)
+        pg.addLayout(play_lay, 6, 0, 1, 4)
 
         main_lay.addWidget(post_box)
 
@@ -604,6 +619,7 @@ class FVM3DMixin:
         self.fvm3d_export_excel_btn.setEnabled(False)
         self.fvm3d_export_vtk_btn.setEnabled(False)
         self.fvm3d_report_btn.setEnabled(False)
+        self.fvm3d_import_plot_btn.setEnabled(False)
 
         self.update_status("=" * 50)
         self.update_status(f"[启动] 开始 3D FVM 瞬态导热仿真 (热源={job['qh_type']})...")
@@ -637,6 +653,7 @@ class FVM3DMixin:
         self.fvm3d_export_excel_btn.setEnabled(True)
         self.fvm3d_export_vtk_btn.setEnabled(True)
         self.fvm3d_report_btn.setEnabled(True)
+        self.fvm3d_import_plot_btn.setEnabled(True)
 
         thermal = res['thermal']
         t_snaps = thermal['t_snapshots']
@@ -782,6 +799,20 @@ class FVM3DMixin:
             except Exception:
                 return default
         family = self.fvm3d_font_family_combo.currentText() if hasattr(self, 'fvm3d_font_family_combo') else 'Microsoft YaHei'
+        u_txt = self.fvm3d_fs_uniform_edit.text().strip() if hasattr(self, 'fvm3d_fs_uniform_edit') else ""
+        if u_txt:
+            try:
+                u_val = float(np.clip(float(u_txt), 5.0, 28.0))
+                return {
+                    'title': u_val,
+                    'axis_label': u_val,
+                    'tick': u_val,
+                    'cbar': u_val,
+                    'legend': u_val,
+                    'family': family,
+                }
+            except Exception:
+                pass
         return {
             'title': _parse_fs(self.fvm3d_fs_title_edit, 12.0),
             'axis_label': _parse_fs(self.fvm3d_fs_axis_edit, 12.0),
@@ -968,3 +999,72 @@ class FVM3DMixin:
             QMessageBox.information(self, "导出成功", f"分析报告已保存至:\n{path}")
         except Exception as e:
             QMessageBox.critical(self, "导出失败", str(e))
+
+    def import_fvm3d_to_general(self, view_idx=None):
+        """将 3D FVM 温度/温差/产热功率曲线导入 GENERAL 绘图面板。"""
+        if not self.fvm3d_last_result:
+            QMessageBox.warning(self, "提示", "请先完成 3D FVM 仿真计算后再导入绘图！")
+            return
+        thermal = self.fvm3d_last_result['thermal']
+        t_hist = np.asarray(thermal['time_history'], dtype=float)
+        stats = thermal['stats']
+        t_max = np.asarray(stats['max'], dtype=float)
+        t_avg = np.asarray(stats['avg'], dtype=float)
+        t_min = np.asarray(stats['min'], dtype=float)
+        t_std = np.asarray(stats['std'], dtype=float)
+        dt_arr = t_max - t_min
+        q_hist = thermal.get('q_history', None)
+        has_q = (q_hist is not None and len(q_hist) == len(t_hist))
+
+        v_idx = 0 if (view_idx is None or isinstance(view_idx, bool)) else int(view_idx)
+        if v_idx == 1:
+            data = {
+                'Time/s': t_hist,
+                '最大温差 ΔT/℃': dt_arr,
+                '温度标准差 σ_T/℃': t_std,
+            }
+            y1_cols = ['最大温差 ΔT/℃', '温度标准差 σ_T/℃']
+            y2_cols = []
+            y1_title, y2_title = 'Temperature Diff/℃', ''
+        elif v_idx == 0:
+            data = {
+                'Time/s': t_hist,
+                '最高温 T_max/℃': t_max,
+                '体积均温 T_avg/℃': t_avg,
+                '最低温 T_min/℃': t_min,
+            }
+            y1_cols = ['最高温 T_max/℃', '体积均温 T_avg/℃', '最低温 T_min/℃']
+            y2_cols = []
+            if has_q:
+                data['总产热功率 Q/W'] = np.asarray(q_hist, dtype=float)
+                y2_cols = ['总产热功率 Q/W']
+            y1_title, y2_title = 'Temperature/℃', ('HeatingPower/W' if y2_cols else '')
+        else:
+            data = {
+                'Time/s': t_hist,
+                '最高温 T_max/℃': t_max,
+                '体积均温 T_avg/℃': t_avg,
+                '最低温 T_min/℃': t_min,
+                '最大温差 ΔT/℃': dt_arr,
+                '温度标准差 σ_T/℃': t_std,
+            }
+            y1_cols = ['最高温 T_max/℃', '体积均温 T_avg/℃', '最低温 T_min/℃']
+            y2_cols = []
+            if has_q:
+                data['总产热功率 Q/W'] = np.asarray(q_hist, dtype=float)
+                y2_cols = ['总产热功率 Q/W']
+            y1_title, y2_title = 'Temperature/℃', ('HeatingPower/W' if y2_cols else '')
+
+        df_out = pd.DataFrame(data)
+        self.import_dataframe_to_general(
+            df_out,
+            x_col='Time/s',
+            y1_cols=y1_cols,
+            y2_cols=y2_cols,
+            x_title='Time/s',
+            y1_title=y1_title,
+            y2_title=y2_title,
+            status_msg=f"[导入绘图] 已将 3D FVM 曲线（共 {len(df_out.columns) - 1} 条可选曲线）导入 GENERAL 绘图面板。",
+            sim_mode_key='fvm3d',
+            sim_view_idx=v_idx,
+        )

@@ -72,7 +72,7 @@ class PlotEngineMixin:
                     pos = label_str.find(char)
                     return label_str[:pos].rstrip()
             return label_str
-        elif ftype == "floefd":
+        elif ftype in ("raw", "floefd"):
             if "温度" in label_str:
                 pos = label_str.find("温度")
                 return label_str[:pos].rstrip()
@@ -1377,7 +1377,16 @@ class PlotEngineMixin:
 
             all_lines = []
             all_labels = []
-            
+
+            def _valid_xy(xs, ys):
+                """过滤 X 或 Y 中的 NaN 断点，避免多网格/稀疏列在实线模式下断裂成虚线或消失。"""
+                has_y_na = isinstance(ys, pd.Series) and ys.isna().any()
+                has_x_na = isinstance(xs, pd.Series) and xs.isna().any()
+                if has_y_na or has_x_na:
+                    mask = pd.notna(xs) & pd.notna(ys)
+                    return xs[mask], ys[mask]
+                return xs, ys
+
             if y1_data:
                 set_axis_style(self.ax)
                 color_map = self.color_schemes_dict[self.color_schemes[0].get()]
@@ -1385,7 +1394,8 @@ class PlotEngineMixin:
                     color = plt.cm.tab10(i % 10) if color_map is None else color_map(i % color_map.N)
                     cleaned_label = self.clean_legend_label(col)
                     style_props = self.get_line_and_marker_props(0, i)
-                    line = self.ax.plot(x1_series, df_to_plot[col],
+                    xp, yp = _valid_xy(x1_series, df_to_plot[col])
+                    line = self.ax.plot(xp, yp,
                                       label=cleaned_label, 
                                       linewidth=self.safe_float_convert(self.line_width.get(), 1.5),
                                       color=color,
@@ -1421,7 +1431,8 @@ class PlotEngineMixin:
                     color = plt.cm.tab10(i % 10) if color_map is None else color_map(i % color_map.N)
                     cleaned_label = self.clean_legend_label(col)
                     style_props = self.get_line_and_marker_props(1, i)
-                    line = ax2.plot(x2_series, df_to_plot[col],
+                    xp, yp = _valid_xy(x2_series, df_to_plot[col])
+                    line = ax2.plot(xp, yp,
                                       label=cleaned_label, 
                                       linewidth=self.safe_float_convert(self.line_width.get(), 1.5),
                                       color=color,
@@ -1450,7 +1461,8 @@ class PlotEngineMixin:
                     color = plt.cm.tab10(i % 10) if color_map is None else color_map(i % color_map.N)
                     cleaned_label = self.clean_legend_label(col)
                     style_props = self.get_line_and_marker_props(2, i)
-                    line = ax3.plot(x3_series, df_to_plot[col],
+                    xp, yp = _valid_xy(x3_series, df_to_plot[col])
+                    line = ax3.plot(xp, yp,
                                       label=cleaned_label, 
                                       linewidth=self.safe_float_convert(self.line_width.get(), 1.5),
                                       color=color,

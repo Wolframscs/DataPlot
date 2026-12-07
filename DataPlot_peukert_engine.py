@@ -1078,7 +1078,7 @@ def run_peukert_pipeline(df_input, config, progress_cb=None, cancel_check=None):
 
 
 # ==============================================================================
-# 5. Excel Exporters (Full Report, Plot Data + Params, and Input Template)
+# 5. Excel Exporters (Full Report,  + Params, and Input Template)
 # ==============================================================================
 
 def _build_unified_params_df(result):
