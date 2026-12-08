@@ -933,6 +933,9 @@ class ARCIdentifyWorker(QThread):
                 "n": n_opt,
                 "m": m_opt,
                 "H": H_per_g,  # J/g
+                "HW": HW,      # J/m^3 单位体积总能量
+                "rho": rho,
+                "cp": cp,
                 "rmse": best_rmse,
                 "elapsed": elapsed,
                 "T1_C": T1_input_C,

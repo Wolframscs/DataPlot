@@ -53,10 +53,12 @@ def resource_path(relative_path):
 def main():
     app = QApplication(sys.argv)
     
-    # 设置应用图标
-    icon_path = resource_path('icon.ico')
-    if os.path.exists(icon_path):
-        app.setWindowIcon(QIcon(icon_path))
+    # 设置应用图标（优先 SVG/icon.ico，兼容根目录 icon.ico）
+    for rel_ico in (os.path.join('SVG', 'icon.ico'), 'icon.ico'):
+        icon_path = resource_path(rel_ico)
+        if os.path.exists(icon_path):
+            app.setWindowIcon(QIcon(icon_path))
+            break
     
     window = PlotterGUI()
     window.show()

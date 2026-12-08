@@ -9,18 +9,24 @@ DataPlot 热失控仿真与动力学参数辨识综合模块
 """
 
 import os
+import re
+import sys
 import json
 import time
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import QObject, Signal, QThread, Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QKeySequence, QPixmap, QPainter
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
     QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog,
     QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea, QFrame,
     QMenu, QApplication, QButtonGroup
 )
+try:
+    from PySide6.QtSvg import QSvgRenderer
+except Exception:
+    QSvgRenderer = None
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
 
@@ -463,6 +469,67 @@ class SimulationWorker(QThread):
 class SimulationMixin:
     """热失控仿真与双动力学辨识挂载 Mixin，整合到 DataPlot GUI"""
 
+    @staticmethod
+    def _load_svg_formula_pixmap(filenames, px_per_unit: float = 0.016355, max_width: int = 560) -> QPixmap:
+        """从 SVG/ 目录加载并按统一物理字号比例栅格化 MathJax 矢量公式 SVG（兼容打包 _MEIPASS 环境）。"""
+        if QSvgRenderer is None:
+            return QPixmap()
+        search_dirs = []
+        if hasattr(sys, "_MEIPASS"):
+            search_dirs.append(os.path.join(sys._MEIPASS, "SVG"))
+            search_dirs.append(sys._MEIPASS)
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        search_dirs.append(os.path.join(script_dir, "SVG"))
+        search_dirs.append(script_dir)
+
+        for d in search_dirs:
+            for fname in filenames:
+                fpath = os.path.join(d, fname)
+                if not os.path.isfile(fpath):
+                    continue
+                try:
+                    with open(fpath, "r", encoding="utf-8") as sf:
+                        svg_text = sf.read()
+
+                    def _fix_svg_text_tag(m):
+                        tag = m.group(0)
+                        fs_m = re.search(r'font-size="([0-9.]+)px"', tag)
+                        if fs_m:
+                            fs_val = float(fs_m.group(1))
+                            if fs_val > 100.0:
+                                sc = fs_val / 40.0
+                                tag = tag.replace(f'font-size="{fs_m.group(1)}px"', 'font-size="40px"')
+                                # 兼容 transform="scale(1,-1)" 与 transform="translate(...) scale(1,-1)"
+                                tag = tag.replace('scale(1,-1)', f'scale({sc:.4f},-{sc:.4f})')
+                        tag = tag.replace('font-family="serif"', 'font-family="Microsoft YaHei"')
+                        return tag
+
+                    svg_text = re.sub(r"<text\b[^>]*>", _fix_svg_text_tag, svg_text)
+                    renderer = QSvgRenderer(svg_text.encode("utf-8"))
+                    if renderer.isValid():
+                        sz = renderer.defaultSize()
+                        vb = renderer.viewBoxF()
+                        vb_w = vb.width() if vb.width() > 0 else (sz.width() if sz.width() > 0 else 30000.0)
+                        vb_h = vb.height() if vb.height() > 0 else (sz.height() if sz.height() > 0 else 7500.0)
+                        aspect = vb_h / vb_w
+                        logical_w = min(max_width, max(220.0, vb_w * px_per_unit))
+                        logical_h = max(36.0, logical_w * aspect)
+                        dpr = 2.0
+                        w_px = int(round(logical_w * dpr))
+                        h_px = int(round(logical_h * dpr))
+                        pix = QPixmap(w_px, h_px)
+                        pix.fill(Qt.transparent)
+                        painter = QPainter(pix)
+                        painter.setRenderHint(QPainter.Antialiasing, True)
+                        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                        renderer.render(painter)
+                        painter.end()
+                        pix.setDevicePixelRatio(dpr)
+                        return pix
+                except Exception:
+                    continue
+        return QPixmap()
+
     def setup_simulation_ui(self, control_layout):
         """构建仿真与辨识控制面板并加入 control_layout"""
         self.contour_cmaps = {
@@ -519,33 +586,53 @@ class SimulationMixin:
         sub_lay.addWidget(self.sim_submode_combo, 1)
         mode_vlay.addWidget(self.sim_submode_widget)
 
-        # Hidden compatibility combo keeping indices 0..4 intact for all callers
-        self.sim_mode_combo = QComboBox()
-        self.sim_mode_combo.addItems([
-            "1D 热失控仿真计算 (1D TR Simulation)",
-            "1D 热失控动力学参数辨识 (1D TR Multi-Reaction )",
-            "ARC 热失控动力学参数辨识 (ARC 1-Equation )",
-            "3D 瞬态热仿真 (3D FVM Thermal)",
-            "Peukert 容量估计 (Peukert & Arrhenius)"
-        ])
-        self.sim_mode_combo.setVisible(False)
-        self.sim_mode_combo.currentIndexChanged.connect(self.on_sim_mode_changed)
-        mode_vlay.addWidget(self.sim_mode_combo)
-
         self._sim_cat_submodes = {
             0: [(4, "Peukert 容量估计 (Peukert & Arrhenius)")],
             1: [
-                (0, "1D 热失控仿真计算 (1D TR Simulation)"),
+                (2, "0D 热失控动力学参数辨识 (ARC TR Simulation)"),
                 (1, "1D 热失控动力学参数辨识 (1D TR Multi-Reaction)"),
-                (2, "ARC 热失控动力学参数辨识 (ARC 1-Equation)"),
+                (0, "1D 热失控动力学模型计算 (1D TR Simulation)"),
             ],
             2: [(3, "3D 瞬态热仿真 (3D FVM Thermal)")],
         }
+        self._current_sim_mode = 4
         self._syncing_sim_cat = False
         self.sim_cat_group.idClicked.connect(self._on_sim_category_clicked)
         self.sim_submode_combo.currentIndexChanged.connect(self._on_sim_submode_changed)
         self._populate_sim_submodes(0, target_mode_idx=4)
         sim_main_layout.addWidget(mode_box)
+
+        # ======================================================================
+        # 共享组件 0: 多步反应动力学方程模型 (位于电芯物性与几何上方，1D 仿真与 1D 辨识共享)
+        # ======================================================================
+        self.tr_eq_box = QGroupBox("多步反应动力学方程模型")
+        self.tr_eq_box.setCheckable(True)
+        self.tr_eq_box.setChecked(True)
+        tr_eq_content = QWidget()
+        tr_eq_vlay = QVBoxLayout(tr_eq_content)
+        tr_eq_vlay.setContentsMargins(2, 4, 2, 2)
+        tr_eq_vlay.setSpacing(4)
+        tr_eq_pix = self._load_svg_formula_pixmap(["Multi-step reaction model.svg"])
+        if not tr_eq_pix.isNull():
+            tr_eq_lbl = QLabel()
+            tr_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            tr_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
+            tr_eq_lbl.setPixmap(tr_eq_pix)
+            tr_eq_vlay.addWidget(tr_eq_lbl)
+        else:
+            tr_eq_lbl = QLabel("热失控反应速率方程：da_k/dt = -A_k · exp(-Ea_k / (R·T)) · a_k^n_k · (1 - a_k)^m_k")
+            tr_eq_lbl.setWordWrap(True)
+            tr_eq_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #1e3a8a; background-color: #ffffff; padding: 6px; border-radius: 4px;")
+            tr_eq_vlay.addWidget(tr_eq_lbl)
+            tr_eq_sub = QLabel("a_k：热失控反应速率方程无量纲反应物浓度，起始为 1，结束为 0")
+            tr_eq_sub.setWordWrap(True)
+            tr_eq_sub.setStyleSheet("color: #475569; font-size: 12px;")
+            tr_eq_vlay.addWidget(tr_eq_sub)
+        tr_eq_box_lay = QVBoxLayout(self.tr_eq_box)
+        tr_eq_box_lay.setContentsMargins(6, 2, 6, 6)
+        tr_eq_box_lay.addWidget(tr_eq_content)
+        self.tr_eq_box.toggled.connect(tr_eq_content.setVisible)
+        sim_main_layout.addWidget(self.tr_eq_box)
 
         # ======================================================================
         # 共享组件 1: 电芯物性与几何 (1D 仿真与 1D 辨识共享)
@@ -641,35 +728,6 @@ class SimulationMixin:
         sim_vlay.setContentsMargins(0, 0, 0, 0)
         sim_vlay.setSpacing(6)
 
-        # 顶部操作栏（开始仿真、终止仿真、导入、导出、重置）
-        top_btn_layout = QGridLayout()
-        top_btn_layout.setContentsMargins(0, 0, 0, 0)
-        top_btn_layout.setSpacing(6)
-
-        self.sim_run_btn = QPushButton("开始仿真")
-        self.sim_run_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
-        self.sim_run_btn.clicked.connect(self.start_simulation)
-        top_btn_layout.addWidget(self.sim_run_btn, 0, 0)
-
-        self.sim_stop_btn = QPushButton("终止仿真")
-        self.sim_stop_btn.setEnabled(False)
-        self.sim_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
-        self.sim_stop_btn.clicked.connect(self.stop_simulation)
-        top_btn_layout.addWidget(self.sim_stop_btn, 0, 1)
-
-        self.sim_load_btn = QPushButton("导入参数")
-        self.sim_load_btn.clicked.connect(self.load_simulation_params)
-        top_btn_layout.addWidget(self.sim_load_btn, 1, 0)
-
-        self.sim_save_params_btn = QPushButton("导出参数")
-        self.sim_save_params_btn.clicked.connect(self.save_simulation_params)
-        top_btn_layout.addWidget(self.sim_save_params_btn, 1, 1)
-
-        self.sim_reset_btn = QPushButton("恢复默认参数")
-        self.sim_reset_btn.clicked.connect(self.reset_simulation_params)
-        top_btn_layout.addWidget(self.sim_reset_btn, 2, 0, 1, 2)
-        sim_vlay.addLayout(top_btn_layout)
-
         # 仿真模式专属副反应动力学参数 TableWidget (支持 Ctrl+A 全选 / Ctrl+C 复制到Excel / Ctrl+V 粘贴)
         self.sim_rxn_box = QGroupBox("热失控反应动力学参数")
         self.sim_rxn_box.setCheckable(True)
@@ -692,6 +750,10 @@ class SimulationMixin:
         self.del_sim_rxn_btn.setStyleSheet("background-color: #dc2626; color: white;")
         self.del_sim_rxn_btn.clicked.connect(self.remove_sim_reaction_row)
         sim_rxn_btn_bar.addWidget(self.del_sim_rxn_btn)
+
+        self.sim_reset_btn = QPushButton("默认参数")
+        self.sim_reset_btn.clicked.connect(self.reset_simulation_params)
+        sim_rxn_btn_bar.addWidget(self.sim_reset_btn)
         sim_rxn_vlay.addLayout(sim_rxn_btn_bar)
 
         self.sim_rxn_table = CopyPasteTableWidget(4, 7)
@@ -708,7 +770,7 @@ class SimulationMixin:
         self.sim_rxn_box.toggled.connect(sim_rxn_content.setVisible)
         sim_vlay.addWidget(self.sim_rxn_box)
 
-        # 仿真核心指标概览卡片
+        # 仿真核心指标概览卡片（标签与数值统一 12px 字号）
         self.summary_box = QGroupBox("核心指标概览")
         self.summary_box.setCheckable(True)
         self.summary_box.setChecked(True)
@@ -718,46 +780,54 @@ class SimulationMixin:
         summary_grid.setHorizontalSpacing(8)
         summary_grid.setVerticalSpacing(5)
 
-        val_style = "font-weight: bold; color: #1e293b; font-size: 11px;"
-        lbl_tmax = QLabel("最高温度:")
+        lbl_style = "color: #334155; font-size: 12px;"
+        val_style = "font-weight: bold; color: #1e293b; font-size: 12px;"
+        lbl_tmax = QLabel("全域最高温度:")
+        lbl_tmax.setStyleSheet(lbl_style)
         self.card_tmax_val = QLabel("-")
-        self.card_tmax_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 11px;")
+        self.card_tmax_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 12px;")
         summary_grid.addWidget(lbl_tmax, 0, 0)
         summary_grid.addWidget(self.card_tmax_val, 0, 1)
 
-        lbl_tr = QLabel("热失控触发时刻:")
+        lbl_tr = QLabel("触发时刻:")
+        lbl_tr.setStyleSheet(lbl_style)
         self.card_t_tr_val = QLabel("-")
-        self.card_t_tr_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 11px;")
+        self.card_t_tr_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 12px;")
         summary_grid.addWidget(lbl_tr, 0, 2)
         summary_grid.addWidget(self.card_t_tr_val, 0, 3)
 
         lbl_tcold = QLabel("冷面最高温度:")
+        lbl_tcold.setStyleSheet(lbl_style)
         self.card_tcold_val = QLabel("-")
         self.card_tcold_val.setStyleSheet(val_style)
         summary_grid.addWidget(lbl_tcold, 1, 0)
         summary_grid.addWidget(self.card_tcold_val, 1, 1)
 
-        lbl_dtrate = QLabel("受热面最大温升速率:")
+        lbl_dtrate = QLabel("热面速率(最大):")
+        lbl_dtrate.setStyleSheet(lbl_style)
         self.card_dtrate_val = QLabel("-")
-        self.card_dtrate_val.setStyleSheet("font-weight: bold; color: #ea580c; font-size: 11px;")
+        self.card_dtrate_val.setStyleSheet("font-weight: bold; color: #ea580c; font-size: 12px;")
         summary_grid.addWidget(lbl_dtrate, 1, 2)
         summary_grid.addWidget(self.card_dtrate_val, 1, 3)
 
-        lbl_tmean = QLabel("均温最高温度:")
+        lbl_tmean = QLabel("平均最高温度:")
+        lbl_tmean.setStyleSheet(lbl_style)
         self.card_tmean_val = QLabel("-")
         self.card_tmean_val.setStyleSheet(val_style)
         summary_grid.addWidget(lbl_tmean, 2, 0)
         summary_grid.addWidget(self.card_tmean_val, 2, 1)
 
-        lbl_heatend = QLabel("停热时刻受热面温度:")
+        lbl_heatend = QLabel("热面温度(停热):")
+        lbl_heatend.setStyleSheet(lbl_style)
         self.card_theatend_val = QLabel("-")
         self.card_theatend_val.setStyleSheet(val_style)
         summary_grid.addWidget(lbl_heatend, 2, 2)
         summary_grid.addWidget(self.card_theatend_val, 2, 3)
 
-        lbl_perf = QLabel("计算统计 / 耗时:")
+        lbl_perf = QLabel("计算统计信息:")
+        lbl_perf.setStyleSheet(lbl_style)
         self.card_perf_val = QLabel("-")
-        self.card_perf_val.setStyleSheet("color: #475569; font-size: 11px;")
+        self.card_perf_val.setStyleSheet("color: #475569; font-size: 12px;")
         summary_grid.addWidget(lbl_perf, 3, 0)
         summary_grid.addWidget(self.card_perf_val, 3, 1, 1, 3)
 
@@ -767,14 +837,45 @@ class SimulationMixin:
         self.summary_box.toggled.connect(summary_content.setVisible)
         sim_vlay.addWidget(self.summary_box)
 
-        # 仿真图表视图切换与数据导出 GroupBox
-        post_box = QGroupBox("计算后处理")
-        post_grid = QGridLayout(post_box)
-        post_grid.setContentsMargins(8, 8, 8, 8)
-        post_grid.setHorizontalSpacing(6)
-        post_grid.setVerticalSpacing(6)
+        # 仿真计算控制与后处理 GroupBox（支持折叠，集成开始/终止仿真、导入/导出参数、视图切换、曲线/云图保存与导入绘图）
+        self.sim_post_box = QGroupBox("计算后处理")
+        self.sim_post_box.setCheckable(True)
+        self.sim_post_box.setChecked(True)
+        post_content = QWidget()
+        post_vlay = QVBoxLayout(post_content)
+        post_vlay.setContentsMargins(2, 4, 2, 2)
+        post_vlay.setSpacing(6)
 
-        post_grid.addWidget(QLabel("当前显示视图:"), 0, 0)
+        sim_action_grid = QGridLayout()
+        sim_action_grid.setContentsMargins(0, 0, 0, 0)
+        sim_action_grid.setSpacing(6)
+
+        self.sim_run_btn = QPushButton("开始仿真")
+        self.sim_run_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
+        self.sim_run_btn.clicked.connect(self.start_simulation)
+        sim_action_grid.addWidget(self.sim_run_btn, 0, 0)
+
+        self.sim_stop_btn = QPushButton("终止仿真")
+        self.sim_stop_btn.setEnabled(False)
+        self.sim_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
+        self.sim_stop_btn.clicked.connect(self.stop_simulation)
+        sim_action_grid.addWidget(self.sim_stop_btn, 0, 1)
+
+        self.sim_load_btn = QPushButton("导入参数")
+        self.sim_load_btn.clicked.connect(self.load_simulation_params)
+        sim_action_grid.addWidget(self.sim_load_btn, 1, 0)
+
+        self.sim_save_params_btn = QPushButton("导出参数")
+        self.sim_save_params_btn.clicked.connect(self.save_simulation_params)
+        sim_action_grid.addWidget(self.sim_save_params_btn, 1, 1)
+        post_vlay.addLayout(sim_action_grid)
+
+        post_view_grid = QGridLayout()
+        post_view_grid.setContentsMargins(0, 0, 0, 0)
+        post_view_grid.setHorizontalSpacing(6)
+        post_view_grid.setVerticalSpacing(6)
+
+        post_view_grid.addWidget(QLabel("当前显示视图:"), 0, 0)
         self.sim_view_combo = QComboBox()
         self.sim_view_combo.addItems([
             "综合曲线演化图 (全部子图)",
@@ -790,27 +891,45 @@ class SimulationMixin:
             "产热功率时空云图 (多子图)",
         ])
         self.sim_view_combo.currentIndexChanged.connect(self.on_sim_view_changed)
-        post_grid.addWidget(self.sim_view_combo, 0, 1, 1, 2)
+        post_view_grid.addWidget(self.sim_view_combo, 0, 1, 1, 2)
 
-        post_grid.addWidget(QLabel("云图色谱 Map:"), 1, 0)
+        post_view_grid.addWidget(QLabel("云图色谱 Map:"), 1, 0)
         self.sim_cmap_combo = QComboBox()
         for cmap_key, cmap_label in SIM_COLORMAP_LIST:
             self.sim_cmap_combo.addItem(cmap_label, cmap_key)
         self.sim_cmap_combo.setEnabled(False)
         self.sim_cmap_combo.currentIndexChanged.connect(self.on_sim_cmap_changed)
-        post_grid.addWidget(self.sim_cmap_combo, 1, 1, 1, 2)
+        post_view_grid.addWidget(self.sim_cmap_combo, 1, 1, 1, 2)
+        post_vlay.addLayout(post_view_grid)
 
-        self.save_std_btn = QPushButton("保存仿真数据 (Excel)")
+        post_export_grid = QGridLayout()
+        post_export_grid.setContentsMargins(0, 0, 0, 0)
+        post_export_grid.setSpacing(6)
+
+        self.save_std_btn = QPushButton("保存数据 (曲线)")
         self.save_std_btn.setEnabled(False)
         self.save_std_btn.clicked.connect(lambda: self.export_sim_excel(full_matrix=False))
-        post_grid.addWidget(self.save_std_btn, 2, 0, 1, 3)
+        post_export_grid.addWidget(self.save_std_btn, 0, 0)
 
-        self.save_full_btn = QPushButton("保存完整云图矩阵数据 (Excel)")
+        self.save_full_btn = QPushButton("保存数据 (云图)")
         self.save_full_btn.setEnabled(False)
         self.save_full_btn.setStyleSheet("background-color: #8b5cf6; color: white;")
         self.save_full_btn.clicked.connect(lambda: self.export_sim_excel(full_matrix=True))
-        post_grid.addWidget(self.save_full_btn, 3, 0, 1, 3)
-        sim_vlay.addWidget(post_box)
+        post_export_grid.addWidget(self.save_full_btn, 0, 1)
+
+        self.sim_import_plot_btn = QPushButton("导入绘图")
+        self.sim_import_plot_btn.setEnabled(False)
+        self.sim_import_plot_btn.setStyleSheet("background-color: #d97706; color: white; font-weight: bold;")
+        self.sim_import_plot_btn.setToolTip("将 1D 热失控仿真曲线直接导入 GENERAL 绘图面板进行自定义绘图")
+        self.sim_import_plot_btn.clicked.connect(self.import_sim1d_to_general)
+        post_export_grid.addWidget(self.sim_import_plot_btn, 1, 0, 1, 2)
+        post_vlay.addLayout(post_export_grid)
+
+        sim_post_box_lay = QVBoxLayout(self.sim_post_box)
+        sim_post_box_lay.setContentsMargins(6, 2, 6, 6)
+        sim_post_box_lay.addWidget(post_content)
+        self.sim_post_box.toggled.connect(post_content.setVisible)
+        sim_vlay.addWidget(self.sim_post_box)
 
         sim_main_layout.addWidget(self.widget_sim_mode)
 
@@ -822,53 +941,19 @@ class SimulationMixin:
         tr_id_lay.setContentsMargins(0, 0, 0, 0)
         tr_id_lay.setSpacing(6)
 
-        # 多反应动力学方程模型展示卡片 (与 ARC 模型界面保持完全一致的专业呈现风格)
-        tr_eq_box = QGroupBox("多反应动力学方程模型")
-        tr_eq_vlay = QVBoxLayout(tr_eq_box)
-        tr_eq_vlay.setContentsMargins(8, 6, 8, 6)
-        tr_eq_vlay.setSpacing(4)
-        tr_eq_lbl = QLabel("热失控反应速率方程：da_k/dt = -A_k · exp(-Ea_k / (R·T)) · a_k^n_k · (1 - a_k)^m_k ")
-        tr_eq_lbl.setStyleSheet("font-size: 13px; font-weight: bold; color: #1e3a8a; background-color: #f1f5f9; padding: 6px; border-radius: 4px;")
-        tr_eq_vlay.addWidget(tr_eq_lbl)
-        tr_eq_sub = QLabel("   a_k: 热失控反应速率方程无量纲反应物浓度，起始为1，结束为0")
-        tr_eq_sub.setStyleSheet("color: #475569; font-size: 14px;")
-        tr_eq_vlay.addWidget(tr_eq_sub)
-        tr_id_lay.addWidget(tr_eq_box)
-
-        tr_ctrl_btn_grid = QGridLayout()
-        self.tr_id_run_btn = QPushButton("开始 1D TR 参数辨识")
-        self.tr_id_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
-        self.tr_id_run_btn.clicked.connect(self.start_tr_identify)
-        tr_ctrl_btn_grid.addWidget(self.tr_id_run_btn, 0, 0)
-
-        self.tr_id_stop_btn = QPushButton("终止辨识")
-        self.tr_id_stop_btn.setEnabled(False)
-        self.tr_id_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
-        self.tr_id_stop_btn.clicked.connect(self.stop_tr_identify)
-        tr_ctrl_btn_grid.addWidget(self.tr_id_stop_btn, 0, 1)
-
-        self.tr_id_apply_btn = QPushButton("导入仿真计算")
-        self.tr_id_apply_btn.setEnabled(False)
-        self.tr_id_apply_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
-        self.tr_id_apply_btn.clicked.connect(self.apply_tr_identify_to_rxn_table)
-        tr_ctrl_btn_grid.addWidget(self.tr_id_apply_btn, 1, 0)
-
-        self.tr_id_save_btn = QPushButton("保存辨识参数")
-        self.tr_id_save_btn.setEnabled(False)
-        self.tr_id_save_btn.clicked.connect(self.save_tr_identify_params_txt)
-        tr_ctrl_btn_grid.addWidget(self.tr_id_save_btn, 1, 1)
-        tr_id_lay.addLayout(tr_ctrl_btn_grid)
-
-        # 实验数据加载与测点对齐设置
-        tr_data_box = QGroupBox("实验对标数据与对齐测点")
-        tr_data_grid = QGridLayout(tr_data_box)
-        tr_data_grid.setContentsMargins(6, 6, 6, 6)
+        # 实验数据加载与测点对齐配置（支持折叠）
+        self.tr_data_box = QGroupBox("实验对标数据与对标位置")
+        self.tr_data_box.setCheckable(True)
+        self.tr_data_box.setChecked(True)
+        tr_data_content = QWidget()
+        tr_data_grid = QGridLayout(tr_data_content)
+        tr_data_grid.setContentsMargins(0, 4, 0, 0)
         tr_data_grid.setHorizontalSpacing(6)
         tr_data_grid.setVerticalSpacing(4)
 
         tr_data_grid.addWidget(QLabel("实验数据:"), 0, 0)
         self.tr_exp_file_edit = QLineEdit()
-        self.tr_exp_file_edit.setPlaceholderText("选择 Test Data.xlsx 或 .csv")
+        self.tr_exp_file_edit.setPlaceholderText("选择 TR Test Data.xlsx/.csv")
         self.tr_exp_file_edit.returnPressed.connect(lambda: self.load_ident_sheets("tr", self.tr_exp_file_edit.text().strip()))
         tr_data_grid.addWidget(self.tr_exp_file_edit, 0, 1)
 
@@ -881,7 +966,7 @@ class SimulationMixin:
         self.tr_exp_browse_btn.clicked.connect(lambda: self.browse_ident_file("tr"))
         tr_data_grid.addWidget(self.tr_exp_browse_btn, 0, 3)
 
-        tr_data_grid.addWidget(QLabel("对齐测点:"), 1, 0)
+        tr_data_grid.addWidget(QLabel("对标位置:"), 1, 0)
         self.tr_pos_combo = QComboBox()
         self.tr_pos_combo.addItems([
             "全域均温 (Tmean)",
@@ -893,17 +978,17 @@ class SimulationMixin:
         ])
         tr_data_grid.addWidget(self.tr_pos_combo, 1, 1)
 
-        tr_data_grid.addWidget(QLabel("环境温度来源:"), 1, 2)
+        tr_data_grid.addWidget(QLabel("环境温度:"), 1, 2)
         self.tr_amb_combo = QComboBox()
         self.tr_amb_combo.addItems(["Constant"])
         self.tr_amb_combo.currentIndexChanged.connect(self.on_tr_amb_source_changed)
         tr_data_grid.addWidget(self.tr_amb_combo, 1, 3)
 
-        tr_data_grid.addWidget(QLabel("时间列:"), 2, 0)
+        tr_data_grid.addWidget(QLabel("时间序列:"), 2, 0)
         self.tr_time_col_combo = QComboBox()
         tr_data_grid.addWidget(self.tr_time_col_combo, 2, 1)
 
-        tr_data_grid.addWidget(QLabel("温度列:"), 2, 2)
+        tr_data_grid.addWidget(QLabel("温度序列:"), 2, 2)
         self.tr_temp_col_combo = QComboBox()
         tr_data_grid.addWidget(self.tr_temp_col_combo, 2, 3)
 
@@ -911,15 +996,20 @@ class SimulationMixin:
         self.tr_amb_val_edit = QLineEdit("25.0")
         tr_data_grid.addWidget(self.tr_amb_val_edit, 3, 1)
 
-        tr_data_grid.addWidget(QLabel("辨识截止时间/s:"), 3, 2)
+        tr_data_grid.addWidget(QLabel("截止时间/s:"), 3, 2)
         self.tr_ident_tmax_edit = QLineEdit("")
-        self.tr_ident_tmax_edit.setPlaceholderText("留空自动覆盖全实验时序")
-        self.tr_ident_tmax_edit.setToolTip("辨识前向仿真截止时间 (s)；留空则默认 100% 完整覆盖导入实验数据的最大时间")
+        self.tr_ident_tmax_edit.setPlaceholderText("空值自动覆盖全实验时序")
+        self.tr_ident_tmax_edit.setToolTip("辨识前向仿真截止时间 (s)；空值覆盖导入实验数据最大时间")
         tr_data_grid.addWidget(self.tr_ident_tmax_edit, 3, 3)
-        tr_id_lay.addWidget(tr_data_box)
+
+        tr_data_box_lay = QVBoxLayout(self.tr_data_box)
+        tr_data_box_lay.setContentsMargins(6, 2, 6, 6)
+        tr_data_box_lay.addWidget(tr_data_content)
+        self.tr_data_box.toggled.connect(tr_data_content.setVisible)
+        tr_id_lay.addWidget(self.tr_data_box)
 
         # 1D 辨识专属动力学参数与搜索上下限表格 (17列，包含 A 与 m 的独立搜索上下限)
-        self.ident_rxn_box = QGroupBox("1D 动力学参数辨识设置与上下限 [A, Ea, H, n, m]")
+        self.ident_rxn_box = QGroupBox("反应动力学参数配置（上下限与初值）")
         self.ident_rxn_box.setCheckable(True)
         self.ident_rxn_box.setChecked(True)
         ident_rxn_content = QWidget()
@@ -941,7 +1031,7 @@ class SimulationMixin:
         self.del_ident_rxn_btn.clicked.connect(self.remove_ident_reaction_row)
         ident_btn_bar.addWidget(self.del_ident_rxn_btn)
 
-        self.reset_ident_rxn_btn = QPushButton("默认上下限")
+        self.reset_ident_rxn_btn = QPushButton("默认限值")
         self.reset_ident_rxn_btn.clicked.connect(self.reset_ident_reaction_defaults)
         ident_btn_bar.addWidget(self.reset_ident_rxn_btn)
         ident_rxn_vlay.addLayout(ident_btn_bar)
@@ -968,6 +1058,33 @@ class SimulationMixin:
         self.ident_rxn_box.toggled.connect(ident_rxn_content.setVisible)
         tr_id_lay.addWidget(self.ident_rxn_box)
 
+        # 1D 辨识执行与参数操作栏（位于反应动力学参数设置下方）
+        tr_ctrl_btn_grid = QGridLayout()
+        tr_ctrl_btn_grid.setContentsMargins(0, 0, 0, 0)
+        tr_ctrl_btn_grid.setSpacing(6)
+        self.tr_id_run_btn = QPushButton("开始辨识")
+        self.tr_id_run_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
+        self.tr_id_run_btn.clicked.connect(self.start_tr_identify)
+        tr_ctrl_btn_grid.addWidget(self.tr_id_run_btn, 0, 0)
+
+        self.tr_id_stop_btn = QPushButton("终止辨识")
+        self.tr_id_stop_btn.setEnabled(False)
+        self.tr_id_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
+        self.tr_id_stop_btn.clicked.connect(self.stop_tr_identify)
+        tr_ctrl_btn_grid.addWidget(self.tr_id_stop_btn, 0, 1)
+
+        self.tr_id_apply_btn = QPushButton("导入计算")
+        self.tr_id_apply_btn.setEnabled(False)
+        self.tr_id_apply_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
+        self.tr_id_apply_btn.clicked.connect(self.apply_tr_identify_to_rxn_table)
+        tr_ctrl_btn_grid.addWidget(self.tr_id_apply_btn, 1, 0)
+
+        self.tr_id_save_btn = QPushButton("保存参数")
+        self.tr_id_save_btn.setEnabled(False)
+        self.tr_id_save_btn.clicked.connect(self.save_tr_identify_params_txt)
+        tr_ctrl_btn_grid.addWidget(self.tr_id_save_btn, 1, 1)
+        tr_id_lay.addLayout(tr_ctrl_btn_grid)
+
         sim_main_layout.addWidget(self.widget_tr_ident_mode)
 
         # ======================================================================
@@ -978,53 +1095,49 @@ class SimulationMixin:
         arc_id_lay.setContentsMargins(0, 0, 0, 0)
         arc_id_lay.setSpacing(6)
 
-        # ARC 动力学方程模型展示卡片 (统一为 a 从 1 -> 0, a^n * (1-a)^m)
-        arc_eq_box = QGroupBox("ARC 动力学方程模型")
-        arc_eq_vlay = QVBoxLayout(arc_eq_box)
-        arc_eq_vlay.setContentsMargins(8, 6, 8, 6)
+        # ARC 动力学方程模型展示卡片（支持折叠，优先渲染 SVG/ARC Model.svg）
+        self.arc_eq_box = QGroupBox("ARC 热失控均温模型")
+        self.arc_eq_box.setCheckable(True)
+        self.arc_eq_box.setChecked(True)
+        arc_eq_content = QWidget()
+        arc_eq_vlay = QVBoxLayout(arc_eq_content)
+        arc_eq_vlay.setContentsMargins(2, 4, 2, 2)
         arc_eq_vlay.setSpacing(4)
-        arc_eq_lbl = QLabel("热失控反应速率方程：da/dt = -A · exp(-Ea / (R·T)) · a^n · (1 - a)^m ")
-        arc_eq_lbl.setStyleSheet("font-size: 13px; font-weight: bold; color: #1e3a8a; background-color: #f1f5f9; padding: 6px; border-radius: 4px;")
-        arc_eq_vlay.addWidget(arc_eq_lbl)
-        arc_eq_sub = QLabel("   a: 热失控反应速率方程无量纲反应物浓度，起始为1，结束为0")
-        arc_eq_sub.setStyleSheet("color: #475569; font-size: 14px;")
-        arc_eq_vlay.addWidget(arc_eq_sub)
-        arc_id_lay.addWidget(arc_eq_box)
+        arc_eq_pix = self._load_svg_formula_pixmap(["ARC Model.svg"])
+        if not arc_eq_pix.isNull():
+            arc_eq_lbl = QLabel()
+            arc_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            arc_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
+            arc_eq_lbl.setPixmap(arc_eq_pix)
+            arc_eq_vlay.addWidget(arc_eq_lbl)
+        else:
+            arc_eq_lbl = QLabel("热失控反应速率方程：da/dt = -A · exp(-Ea / (R·T)) · a^n · (1 - a)^m")
+            arc_eq_lbl.setWordWrap(True)
+            arc_eq_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #1e3a8a; background-color: #ffffff; padding: 6px; border-radius: 4px;")
+            arc_eq_vlay.addWidget(arc_eq_lbl)
+            arc_eq_sub = QLabel("a：热失控反应速率方程无量纲反应物浓度，起始为 1，结束为 0")
+            arc_eq_sub.setWordWrap(True)
+            arc_eq_sub.setStyleSheet("color: #475569; font-size: 12px;")
+            arc_eq_vlay.addWidget(arc_eq_sub)
+        arc_eq_box_lay = QVBoxLayout(self.arc_eq_box)
+        arc_eq_box_lay.setContentsMargins(6, 2, 6, 6)
+        arc_eq_box_lay.addWidget(arc_eq_content)
+        self.arc_eq_box.toggled.connect(arc_eq_content.setVisible)
+        arc_id_lay.addWidget(self.arc_eq_box)
 
-        arc_btn_grid = QGridLayout()
-        self.arc_run_btn = QPushButton("开始 ARC 参数辨识")
-        self.arc_run_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold;")
-        self.arc_run_btn.clicked.connect(self.start_arc_identify)
-        arc_btn_grid.addWidget(self.arc_run_btn, 0, 0)
-
-        self.arc_stop_btn = QPushButton("终止辨识")
-        self.arc_stop_btn.setEnabled(False)
-        self.arc_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
-        self.arc_stop_btn.clicked.connect(self.stop_arc_identify)
-        arc_btn_grid.addWidget(self.arc_stop_btn, 0, 1)
-
-        self.arc_import_btn = QPushButton("导入仿真计算")
-        self.arc_import_btn.setEnabled(False)
-        self.arc_import_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
-        self.arc_import_btn.clicked.connect(self.import_arc_to_sim_table)
-        arc_btn_grid.addWidget(self.arc_import_btn, 1, 0)
-
-        self.arc_save_btn = QPushButton("保存辨识参数")
-        self.arc_save_btn.setEnabled(False)
-        self.arc_save_btn.clicked.connect(self.save_arc_params_txt)
-        arc_btn_grid.addWidget(self.arc_save_btn, 1, 1)
-        arc_id_lay.addLayout(arc_btn_grid)
-
-        # ARC 数据文件与测点选择
-        arc_data_box = QGroupBox("ARC 数据文件配置")
-        arc_data_grid = QGridLayout(arc_data_box)
-        arc_data_grid.setContentsMargins(6, 6, 6, 6)
+        # ARC 数据文件与测点选择（支持折叠）
+        self.arc_data_box = QGroupBox("ARC 数据文件配置")
+        self.arc_data_box.setCheckable(True)
+        self.arc_data_box.setChecked(True)
+        arc_data_content = QWidget()
+        arc_data_grid = QGridLayout(arc_data_content)
+        arc_data_grid.setContentsMargins(0, 4, 0, 0)
         arc_data_grid.setHorizontalSpacing(6)
         arc_data_grid.setVerticalSpacing(4)
 
         arc_data_grid.addWidget(QLabel("ARC 数据:"), 0, 0)
         self.arc_file_edit = QLineEdit()
-        self.arc_file_edit.setPlaceholderText("选择 ARC DATA.xlsx 或 .csv")
+        self.arc_file_edit.setPlaceholderText("选择 ARC DATA.xlsx/.csv")
         self.arc_file_edit.returnPressed.connect(lambda: self.load_ident_sheets("arc", self.arc_file_edit.text().strip()))
         arc_data_grid.addWidget(self.arc_file_edit, 0, 1)
 
@@ -1037,11 +1150,11 @@ class SimulationMixin:
         self.arc_browse_btn.clicked.connect(lambda: self.browse_ident_file("arc"))
         arc_data_grid.addWidget(self.arc_browse_btn, 0, 3)
 
-        arc_data_grid.addWidget(QLabel("时间列:"), 1, 0)
+        arc_data_grid.addWidget(QLabel("时间序列:"), 1, 0)
         self.arc_time_combo = QComboBox()
         arc_data_grid.addWidget(self.arc_time_combo, 1, 1)
 
-        arc_data_grid.addWidget(QLabel("温度列:"), 1, 2)
+        arc_data_grid.addWidget(QLabel("温度序列:"), 1, 2)
         self.arc_temp_combo = QComboBox()
         self.arc_temp_combo.currentIndexChanged.connect(self.auto_fill_arc_temps)
         arc_data_grid.addWidget(self.arc_temp_combo, 1, 3)
@@ -1062,25 +1175,40 @@ class SimulationMixin:
         self.arc_cp_edit = QLineEdit("1071.0")
         arc_data_grid.addWidget(self.arc_cp_edit, 3, 3)
 
-        arc_data_grid.addWidget(QLabel("延长因子:"), 4, 0)
+        arc_data_grid.addWidget(QLabel("电芯质量/kg:"), 4, 0)
+        self.arc_mass_edit = QLineEdit("")
+        self.arc_mass_edit.setPlaceholderText("Null")
+        self.arc_mass_edit.setToolTip("可选输入电芯质量 (kg)，用于计算电芯热失控总能量；空值默认为 Null")
+        self.arc_mass_edit.textChanged.connect(self._refresh_arc_total_energy)
+        arc_data_grid.addWidget(self.arc_mass_edit, 4, 1)
+
+        arc_data_grid.addWidget(QLabel("延长因子:"), 4, 2)
         self.arc_ext_factor_edit = QLineEdit("1.35")
         self.arc_ext_factor_edit.setToolTip("数据末端时间延长倍数，默认 1.35；在 t > t3 延长段保持 T3，强化对最高温贴合")
-        arc_data_grid.addWidget(self.arc_ext_factor_edit, 4, 1)
-        arc_id_lay.addWidget(arc_data_box)
+        arc_data_grid.addWidget(self.arc_ext_factor_edit, 4, 3)
 
-        # 优化算法与动力学参数搜索范围设置
-        arc_opt_box = QGroupBox("ARC 辨识优化算法配置与参数范围")
-        arc_opt_grid = QGridLayout(arc_opt_box)
-        arc_opt_grid.setContentsMargins(6, 6, 6, 6)
+        arc_data_box_lay = QVBoxLayout(self.arc_data_box)
+        arc_data_box_lay.setContentsMargins(6, 2, 6, 6)
+        arc_data_box_lay.addWidget(arc_data_content)
+        self.arc_data_box.toggled.connect(arc_data_content.setVisible)
+        arc_id_lay.addWidget(self.arc_data_box)
+
+        # 优化算法与动力学参数搜索范围配置（支持折叠）
+        self.arc_opt_box = QGroupBox("ARC 辨识优化算法配置")
+        self.arc_opt_box.setCheckable(True)
+        self.arc_opt_box.setChecked(True)
+        arc_opt_content = QWidget()
+        arc_opt_grid = QGridLayout(arc_opt_content)
+        arc_opt_grid.setContentsMargins(0, 4, 0, 0)
         arc_opt_grid.setHorizontalSpacing(6)
         arc_opt_grid.setVerticalSpacing(4)
 
         arc_opt_grid.addWidget(QLabel("优化算法策略:"), 0, 0)
         self.arc_algo_combo = QComboBox()
         self.arc_algo_combo.addItems([
-            "PSO 粒子群 + Nelder-Mead (无初值+初始值)",
-            "仅 Nelder-Mead 单纯形法 (基于初值)",
-            "仅 PSO 粒子群算法 (全局搜索)"
+            "并行 PSO 算法（无初值） + Nelder-Mead算法 (初始值)",
+            "Nelder-Mead算法  (初始值)",
+            "并行 PSO 算法 算法（无初值）"
         ])
         arc_opt_grid.addWidget(self.arc_algo_combo, 0, 1, 1, 3)
 
@@ -1148,7 +1276,81 @@ class SimulationMixin:
         arc_m_lay.addWidget(self.arc_ub_m_edit)
         arc_opt_grid.addLayout(arc_m_lay, 5, 3)
 
-        arc_id_lay.addWidget(arc_opt_box)
+        arc_opt_box_lay = QVBoxLayout(self.arc_opt_box)
+        arc_opt_box_lay.setContentsMargins(6, 2, 6, 6)
+        arc_opt_box_lay.addWidget(arc_opt_content)
+        self.arc_opt_box.toggled.connect(arc_opt_content.setVisible)
+        arc_id_lay.addWidget(self.arc_opt_box)
+
+        # ARC 执行与参数操作栏（位于辨识优化算法配置下方）
+        arc_btn_grid = QGridLayout()
+        arc_btn_grid.setContentsMargins(0, 0, 0, 0)
+        arc_btn_grid.setSpacing(6)
+        self.arc_run_btn = QPushButton("开始辨识")
+        self.arc_run_btn.setStyleSheet("background-color: #0284c7; color: white; font-weight: bold;")
+        self.arc_run_btn.clicked.connect(self.start_arc_identify)
+        arc_btn_grid.addWidget(self.arc_run_btn, 0, 0)
+
+        self.arc_stop_btn = QPushButton("终止辨识")
+        self.arc_stop_btn.setEnabled(False)
+        self.arc_stop_btn.setStyleSheet("background-color: #ef4444; color: white; font-weight: bold;")
+        self.arc_stop_btn.clicked.connect(self.stop_arc_identify)
+        arc_btn_grid.addWidget(self.arc_stop_btn, 0, 1)
+
+        self.arc_import_btn = QPushButton("导入计算")
+        self.arc_import_btn.setEnabled(False)
+        self.arc_import_btn.setStyleSheet("background-color: #10b981; color: white; font-weight: bold;")
+        self.arc_import_btn.clicked.connect(self.import_arc_to_sim_table)
+        arc_btn_grid.addWidget(self.arc_import_btn, 1, 0)
+
+        self.arc_save_btn = QPushButton("保存参数")
+        self.arc_save_btn.setEnabled(False)
+        self.arc_save_btn.clicked.connect(self.save_arc_params_txt)
+        arc_btn_grid.addWidget(self.arc_save_btn, 1, 1)
+        arc_id_lay.addLayout(arc_btn_grid)
+
+        # ARC 辨识结果参数显示卡片（6个只读显示框，支持折叠）
+        self.arc_res_box = QGroupBox("ARC 辨识结果参数")
+        self.arc_res_box.setCheckable(True)
+        self.arc_res_box.setChecked(True)
+        arc_res_content = QWidget()
+        arc_res_grid = QGridLayout(arc_res_content)
+        arc_res_grid.setContentsMargins(0, 4, 0, 0)
+        arc_res_grid.setHorizontalSpacing(6)
+        arc_res_grid.setVerticalSpacing(4)
+
+        ro_style = "background-color: #f8fafc; color: #1e293b; font-weight: bold;"
+        self.arc_res_A_edit = QLineEdit("-")
+        self.arc_res_Ea_edit = QLineEdit("-")
+        self.arc_res_n_edit = QLineEdit("-")
+        self.arc_res_m_edit = QLineEdit("-")
+        self.arc_res_evol_edit = QLineEdit("-")
+        self.arc_res_etot_edit = QLineEdit("Null")
+        for ed in [
+            self.arc_res_A_edit, self.arc_res_Ea_edit, self.arc_res_n_edit,
+            self.arc_res_m_edit, self.arc_res_evol_edit, self.arc_res_etot_edit,
+        ]:
+            ed.setReadOnly(True)
+            ed.setStyleSheet(ro_style)
+
+        arc_res_fields = [
+            ("指前因子 A/(1/s):", self.arc_res_A_edit, 0, 0),
+            ("活化能 Ea/(J/mol):", self.arc_res_Ea_edit, 0, 2),
+            ("反应级数 n:", self.arc_res_n_edit, 1, 0),
+            ("自催化级数 m:", self.arc_res_m_edit, 1, 2),
+            ("热失控体积能量/(kJ/m³):", self.arc_res_evol_edit, 2, 0),
+            ("热失控总能量/kJ:", self.arc_res_etot_edit, 2, 2),
+        ]
+        for lbl_txt, ed, r, c in arc_res_fields:
+            arc_res_grid.addWidget(QLabel(lbl_txt), r, c)
+            arc_res_grid.addWidget(ed, r, c + 1)
+
+        arc_res_box_lay = QVBoxLayout(self.arc_res_box)
+        arc_res_box_lay.setContentsMargins(6, 2, 6, 6)
+        arc_res_box_lay.addWidget(arc_res_content)
+        self.arc_res_box.toggled.connect(arc_res_content.setVisible)
+        arc_id_lay.addWidget(self.arc_res_box)
+
         sim_main_layout.addWidget(self.widget_arc_ident_mode)
 
         # ======================================================================
@@ -1168,7 +1370,7 @@ class SimulationMixin:
         self.widget_arc_ident_mode.setVisible(False)
         self.widget_fvm3d_mode.setVisible(False)
         self.widget_peukert_mode.setVisible(False)
-        self.sim_mode_combo.setCurrentIndex(4)
+        self.set_sim_mode(4)
         self.sim_frame.setVisible(False)
         control_layout.addWidget(self.sim_frame)
 
@@ -1209,20 +1411,26 @@ class SimulationMixin:
         try:
             self._populate_sim_submodes(cat_id)
             m_idx = self.sim_submode_combo.currentData()
-            if m_idx is not None and self.sim_mode_combo.currentIndex() != int(m_idx):
-                self.sim_mode_combo.setCurrentIndex(int(m_idx))
         finally:
             self._syncing_sim_cat = False
+        if m_idx is not None:
+            self.set_sim_mode(int(m_idx))
 
     def _on_sim_submode_changed(self, _idx: int):
         if getattr(self, '_syncing_sim_cat', False):
             return
         m_idx = self.sim_submode_combo.currentData()
-        if m_idx is not None and self.sim_mode_combo.currentIndex() != int(m_idx):
-            self.sim_mode_combo.setCurrentIndex(int(m_idx))
+        if m_idx is not None:
+            self.set_sim_mode(int(m_idx))
 
-    def on_sim_mode_changed(self):
-        idx = self.sim_mode_combo.currentIndex()
+    def set_sim_mode(self, mode_idx: int):
+        """统一设置当前仿真模式 (0=1D仿真, 1=1D辨识, 2=ARC辨识, 3=3D热仿真, 4=0D Peukert)。"""
+        self._current_sim_mode = int(mode_idx)
+        self.on_sim_mode_changed(self._current_sim_mode)
+
+    def on_sim_mode_changed(self, idx: int = None):
+        if idx is None:
+            idx = getattr(self, '_current_sim_mode', 4)
         if not getattr(self, '_syncing_sim_cat', False) and hasattr(self, 'sim_cat_group'):
             self._syncing_sim_cat = True
             try:
@@ -1240,6 +1448,7 @@ class SimulationMixin:
                 self._unbind_fvm3d_cursor_events()
         if idx == 0:
             # 1D 热失控仿真计算
+            self.tr_eq_box.setVisible(True)
             self.shared_geom_box.setVisible(True)
             self.shared_ctrl_box.setVisible(True)
             self.widget_sim_mode.setVisible(True)
@@ -1249,6 +1458,7 @@ class SimulationMixin:
             self.widget_peukert_mode.setVisible(False)
         elif idx == 1:
             # 1D TR 动力学参数辨识
+            self.tr_eq_box.setVisible(True)
             self.shared_geom_box.setVisible(True)
             self.shared_ctrl_box.setVisible(True)
             self.widget_sim_mode.setVisible(False)
@@ -1258,6 +1468,7 @@ class SimulationMixin:
             self.widget_peukert_mode.setVisible(False)
         elif idx == 2:
             # ARC 热失控动力学参数辨识
+            self.tr_eq_box.setVisible(False)
             self.shared_geom_box.setVisible(False)
             self.shared_ctrl_box.setVisible(False)
             self.widget_sim_mode.setVisible(False)
@@ -1267,6 +1478,7 @@ class SimulationMixin:
             self.widget_peukert_mode.setVisible(False)
         elif idx == 3:
             # 3D 瞬态热仿真 (3D FVM Thermal)
+            self.tr_eq_box.setVisible(False)
             self.shared_geom_box.setVisible(False)
             self.shared_ctrl_box.setVisible(False)
             self.widget_sim_mode.setVisible(False)
@@ -1276,6 +1488,7 @@ class SimulationMixin:
             self.widget_peukert_mode.setVisible(False)
         elif idx == 4:
             # Peukert 倍率与全温域容量模型辨识
+            self.tr_eq_box.setVisible(False)
             self.shared_geom_box.setVisible(False)
             self.shared_ctrl_box.setVisible(False)
             self.widget_sim_mode.setVisible(False)
@@ -1393,7 +1606,7 @@ class SimulationMixin:
         self.update_status("已恢复 1D TR 辨识默认 4 步副反应及其物理搜索上下限。")
 
     def _backfill_ident_rxn_table(self, opt_rxns):
-        """将 1D TR 辨识得到的最优参数自动回填至辨识设置面板对应初值表格中 (保持名称与上下限设置不变)"""
+        """将 1D TR 辨识得到的最优参数自动回填至辨识配置面板对应初值表格中 (保持名称与上下限配置不变)"""
         if not opt_rxns:
             return
         row_cnt = self.ident_rxn_table.rowCount()
@@ -1470,7 +1683,7 @@ class SimulationMixin:
     def reset_summary_card(self, computing=False):
         txt = "计算中..." if computing else "-"
         color = "#2563eb" if computing else "#475569"
-        style = f"font-weight: bold; color: {color}; font-size: 11px;"
+        style = f"font-weight: bold; color: {color}; font-size: 12px;"
         for val_widget in [self.card_tmax_val, self.card_t_tr_val, self.card_tcold_val,
                            self.card_dtrate_val, self.card_tmean_val, self.card_theatend_val, self.card_perf_val]:
             val_widget.setText(txt)
@@ -1510,30 +1723,30 @@ class SimulationMixin:
             tr_idx = tr_indices[0]
             t_tr = t_arr[tr_idx]
             tr_text = f"{t_tr:.1f} s (已触发)"
-            tr_style = "font-weight: bold; color: #dc2626; font-size: 11px;"
+            tr_style = "font-weight: bold; color: #dc2626; font-size: 12px;"
         else:
             tr_text = "未触发 (温升正常)"
-            tr_style = "font-weight: bold; color: #16a34a; font-size: 11px;"
+            tr_style = "font-weight: bold; color: #16a34a; font-size: 12px;"
 
         self.card_tmax_val.setText(f"{T_max_val:.1f} °C ({layer_desc}, t={t_max_time:.1f}s)")
-        self.card_tmax_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 11px;")
+        self.card_tmax_val.setStyleSheet("font-weight: bold; color: #dc2626; font-size: 12px;")
         self.card_t_tr_val.setText(tr_text)
         self.card_t_tr_val.setStyleSheet(tr_style)
         self.card_tcold_val.setText(f"{T_cold_max:.1f} °C (t={t_cold_max:.1f}s)")
-        self.card_tcold_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 11px;")
+        self.card_tcold_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 12px;")
         self.card_dtrate_val.setText(f"{max_dT_hot_rate:.2f} °C/s (t={t_max_rate:.1f}s)")
-        self.card_dtrate_val.setStyleSheet("font-weight: bold; color: #ea580c; font-size: 11px;")
+        self.card_dtrate_val.setStyleSheet("font-weight: bold; color: #ea580c; font-size: 12px;")
         self.card_tmean_val.setText(f"{T_mean_max:.1f} °C")
-        self.card_tmean_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 11px;")
+        self.card_tmean_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 12px;")
         self.card_theatend_val.setText(f"{T_at_heat_end:.1f} °C (t={th_end:g}s)")
-        self.card_theatend_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 11px;")
+        self.card_theatend_val.setStyleSheet("font-weight: bold; color: #1e293b; font-size: 12px;")
 
         step_info = f"宏步: {len(t_arr)-1}"
         if total_substeps > 0:
             step_info += f" | 自适应子步: {total_substeps}"
         step_info += f" | 耗时: {elapsed:.2f}s"
         self.card_perf_val.setText(step_info)
-        self.card_perf_val.setStyleSheet("color: #475569; font-size: 11px;")
+        self.card_perf_val.setStyleSheet("color: #475569; font-size: 12px;")
 
     def reset_simulation_params(self):
         for k, v in DEFAULT_SIM_PARAMS["control"].items():
@@ -1594,6 +1807,8 @@ class SimulationMixin:
         self.sim_stop_btn.setEnabled(True)
         self.save_std_btn.setEnabled(False)
         self.save_full_btn.setEnabled(False)
+        if hasattr(self, "sim_import_plot_btn"):
+            self.sim_import_plot_btn.setEnabled(False)
 
         self.sim_results = None
         self.reset_summary_card(computing=True)
@@ -1633,6 +1848,8 @@ class SimulationMixin:
         self._on_simulation_worker_finished()
         self.save_std_btn.setEnabled(True)
         self.save_full_btn.setEnabled(True)
+        if hasattr(self, "sim_import_plot_btn"):
+            self.sim_import_plot_btn.setEnabled(True)
 
         self.update_summary_card(results)
         self.update_status("="*50)
@@ -2006,6 +2223,91 @@ class SimulationMixin:
         except Exception as e:
             QMessageBox.critical(self, "导出失败", f"导出 Excel 出现异常: {str(e)}")
 
+    def import_sim1d_to_general(self, view_idx=None):
+        """将 1D 热失控仿真曲线数据一键导入 GENERAL 绘图面板进行自定义绘图。"""
+        if self.sim_results is None:
+            QMessageBox.warning(self, "提示", "请先完成 1D 热失控仿真计算后再导入绘图！")
+            return
+        res = self.sim_results
+        t_arr = np.asarray(res["t_arr"], dtype=float)
+        T_history = np.asarray(res["T_history"], dtype=float)
+        c_mean_history = np.asarray(res["c_mean_history"], dtype=float)
+        rate_mean_history = np.asarray(res["rate_mean_history"], dtype=float)
+        rate_max_history = np.asarray(res["rate_max_history"], dtype=float)
+        chem_rate_history = np.asarray(res["chem_rate_history"], dtype=float)
+        rxn_names = res["rxn_names"]
+        th_end = float(res["th_end"])
+        Ph = float(res["Ph"])
+        n_layers = int(res["n_layers"])
+
+        # 若从 1D TR 面板按钮直接触发，按当前显示视图智能映射
+        if view_idx is None or isinstance(view_idx, bool):
+            cur_v = self.sim_view_combo.currentIndex() if hasattr(self, "sim_view_combo") else 0
+            view_map = {1: 1, 2: 2, 3: 3, 4: 4, 5: 0}
+            v_idx = view_map.get(cur_v, 0)
+        else:
+            v_idx = int(view_idx)
+
+        P_heat_arr = np.where(t_arr <= th_end, Ph, 0.0)
+        temp_cols = {
+            "受热面温度 T_hot/℃": T_history[:, 0],
+            "1/4厚度温度/℃": T_history[:, n_layers // 4],
+            "中心温度 T_mid/℃": T_history[:, n_layers // 2],
+            "3/4厚度温度/℃": T_history[:, 3 * n_layers // 4],
+            "冷面温度 T_cold/℃": T_history[:, -1],
+            "电芯均温 T_mean/℃": np.mean(T_history, axis=1),
+        }
+        conc_cols = {f"平均浓度 {name}": c_mean_history[:, k] for k, name in enumerate(rxn_names)}
+        rmean_cols = {f"平均速率 {name}/(1/s)": rate_mean_history[:, k] for k, name in enumerate(rxn_names)}
+        rmax_cols = {f"最大速率 {name}/(1/s)": rate_max_history[:, k] for k, name in enumerate(rxn_names)}
+        power_cols = {f"放热功率 {name}/W": chem_rate_history[:, k] for k, name in enumerate(rxn_names)}
+        power_cols["外部加热功率/W"] = P_heat_arr
+
+        if v_idx == 0:
+            data = {"Time/s": t_arr, **temp_cols}
+            y1_cols = list(temp_cols.keys())
+            y2_cols = []
+            y1_title, y2_title = "Temperature/℃", ""
+        elif v_idx == 1:
+            data = {"Time/s": t_arr, **conc_cols}
+            y1_cols = list(conc_cols.keys())
+            y2_cols = []
+            y1_title, y2_title = "Normalized Concentration", ""
+        elif v_idx == 2:
+            data = {"Time/s": t_arr, **rmean_cols}
+            y1_cols = list(rmean_cols.keys())
+            y2_cols = []
+            y1_title, y2_title = "Mean Reaction Rate/(1/s)", ""
+        elif v_idx == 3:
+            data = {"Time/s": t_arr, **rmax_cols}
+            y1_cols = list(rmax_cols.keys())
+            y2_cols = []
+            y1_title, y2_title = "Max Reaction Rate/(1/s)", ""
+        elif v_idx == 4:
+            data = {"Time/s": t_arr, **power_cols}
+            y1_cols = list(power_cols.keys())
+            y2_cols = []
+            y1_title, y2_title = "Power/W", ""
+        else:
+            data = {"Time/s": t_arr, **temp_cols, **conc_cols, **rmean_cols, **rmax_cols, **power_cols}
+            y1_cols = list(temp_cols.keys())
+            y2_cols = ["外部加热功率/W"]
+            y1_title, y2_title = "Temperature/℃", "Power/W"
+
+        df_out = pd.DataFrame(data)
+        self.import_dataframe_to_general(
+            df_out,
+            x_col="Time/s",
+            y1_cols=y1_cols,
+            y2_cols=y2_cols,
+            x_title="Time/s",
+            y1_title=y1_title,
+            y2_title=y2_title,
+            status_msg=f"[导入绘图] 已将 1D 热失控仿真曲线（共 {len(df_out.columns) - 1} 条可选曲线）导入 GENERAL 绘图面板。",
+            sim_mode_key="sim1d",
+            sim_view_idx=v_idx,
+        )
+
     # --------------------------------------------------------------------------
     # 模式 B: 1D 热失控动力学参数辨识实现
     # --------------------------------------------------------------------------
@@ -2157,12 +2459,12 @@ class SimulationMixin:
         self.tr_id_apply_btn.setEnabled(True)
         self.tr_id_save_btn.setEnabled(True)
 
-        # 自动将辨识出的最优参数回填至参数辨识设置面板对应的初值框中
+        # 自动将辨识出的最优参数回填至参数辨识配置面板对应的初值框中
         opt_rxns = res.get("opt_reactions", [])
         self._backfill_ident_rxn_table(opt_rxns)
 
         self.update_status("="*50)
-        self.update_status("[辨识成功] 1D TR 最优参数求解完成！已自动回填至辨识设置面板，正在渲染实验对标图...")
+        self.update_status("[辨识成功] 1D TR 最优参数求解完成！已自动回填至辨识配置面板，正在渲染实验对标图...")
         self.update_status("="*50)
 
         # 绘制对标曲线图
@@ -2235,7 +2537,7 @@ class SimulationMixin:
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes
         )
         if reply == QMessageBox.Yes:
-            self.sim_mode_combo.setCurrentIndex(0)
+            self.set_sim_mode(0)
 
     def save_tr_identify_params_txt(self):
         if not self.last_tr_id_result:
@@ -2313,7 +2615,7 @@ class SimulationMixin:
         pso_n = int(self.arc_pso_particles_edit.text().strip() or "30")
         pso_k = int(self.arc_pso_iters_edit.text().strip() or "25")
 
-        # 提取搜索范围与自催化 m 设置
+        # 提取搜索范围与自催化 m 配置
         lb_lna = float(self.arc_lb_lna_edit.text().strip() or "5.0")
         ub_lna = float(self.arc_ub_lna_edit.text().strip() or "65.0")
         lb_lne = float(self.arc_lb_lne_edit.text().strip() or "8.0")
@@ -2349,10 +2651,12 @@ class SimulationMixin:
             "pso_iters": pso_k
         }
 
+        self.last_arc_id_result = None
         self.arc_run_btn.setEnabled(False)
         self.arc_stop_btn.setEnabled(True)
         self.arc_import_btn.setEnabled(False)
         self.arc_save_btn.setEnabled(False)
+        self._reset_arc_result_fields(computing=True)
 
         self.update_status("="*50)
         self.update_status(f"[启动] 开始 ARC 动力学参数辨识 (模式={method_mode}, 自催化m={'是' if init_m > 0 else '否'})...")
@@ -2368,6 +2672,8 @@ class SimulationMixin:
     def _on_arc_identify_worker_finished(self):
         self.arc_run_btn.setEnabled(True)
         self.arc_stop_btn.setEnabled(False)
+        if self.last_arc_id_result is None:
+            self._reset_arc_result_fields(computing=False)
 
     def stop_arc_identify(self):
         if self.arc_id_worker and self.arc_id_worker.isRunning():
@@ -2382,11 +2688,68 @@ class SimulationMixin:
         self._on_arc_identify_worker_finished()
         QMessageBox.critical(self, "辨识错误", err)
 
+    def _parse_arc_cell_mass(self):
+        """解析 ARC 电芯质量输入框 (kg)；空值或 Null 返回 None。"""
+        if not hasattr(self, "arc_mass_edit"):
+            return None
+        txt = self.arc_mass_edit.text().strip()
+        if not txt or txt.lower() == "null":
+            return None
+        try:
+            val = float(txt)
+            return val if val > 0.0 else None
+        except ValueError:
+            return None
+
+    def _reset_arc_result_fields(self, computing=False):
+        if not hasattr(self, "arc_res_A_edit"):
+            return
+        placeholder = "计算中..." if computing else "-"
+        for ed in [
+            self.arc_res_A_edit, self.arc_res_Ea_edit, self.arc_res_n_edit,
+            self.arc_res_m_edit, self.arc_res_evol_edit,
+        ]:
+            ed.setText(placeholder)
+        self.arc_res_etot_edit.setText(placeholder if computing else "Null")
+
+    def _refresh_arc_total_energy(self):
+        """当电芯质量输入框变动或辨识完成时，更新电芯总能量显示框。"""
+        if not hasattr(self, "arc_res_etot_edit"):
+            return
+        res = getattr(self, "last_arc_id_result", None)
+        if not res:
+            self.arc_res_etot_edit.setText("Null")
+            return
+        mass_kg = self._parse_arc_cell_mass()
+        if mass_kg is None:
+            self.arc_res_etot_edit.setText("Null")
+            return
+        cp = float(res.get("cp", float(self.arc_cp_edit.text().strip() or "1071.0")))
+        deltaT = float(res.get("deltaT", 0.0))
+        e_tot_kj = mass_kg * cp * deltaT / 1000.0
+        self.arc_res_etot_edit.setText(f"{e_tot_kj:.2f}")
+
+    def _update_arc_result_fields(self, res):
+        """辨识结束后更新 ARC 辨识结果参数 6 个显示框。"""
+        if not hasattr(self, "arc_res_A_edit"):
+            return
+        self.arc_res_A_edit.setText(f"{float(res['A']):.4e}")
+        self.arc_res_Ea_edit.setText(f"{float(res['Ea']):.2f}")
+        self.arc_res_n_edit.setText(f"{float(res['n']):.4f}")
+        self.arc_res_m_edit.setText(f"{float(res.get('m', 0.0)):.4f}")
+        rho = float(res.get("rho", float(self.arc_rho_edit.text().strip() or "2400.0")))
+        cp = float(res.get("cp", float(self.arc_cp_edit.text().strip() or "1071.0")))
+        deltaT = float(res.get("deltaT", 0.0))
+        hw = float(res.get("HW", cp * rho * deltaT))
+        self.arc_res_evol_edit.setText(f"{hw / 1000.0:.2f}")
+        self._refresh_arc_total_energy()
+
     def on_arc_identify_finished(self, res):
         self.last_arc_id_result = res
         self._on_arc_identify_worker_finished()
         self.arc_import_btn.setEnabled(True)
         self.arc_save_btn.setEnabled(True)
+        self._update_arc_result_fields(res)
 
         self.update_status("="*50)
         self.update_status(f"[辨识成功] ARC 最优动力学参数辨识完成！已渲染反应进度与温度双对标图。")
@@ -2480,7 +2843,7 @@ class SimulationMixin:
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes
         )
         if reply == QMessageBox.Yes:
-            self.sim_mode_combo.setCurrentIndex(0)
+            self.set_sim_mode(0)
 
     def save_arc_params_txt(self):
         if not self.last_arc_id_result:
@@ -2500,12 +2863,17 @@ class SimulationMixin:
                 if res.get("identify_m", False):
                     f.write(f"m = {res.get('m', 0.0):.6f}\n")
                 f.write(f"H = {res['H']:.4f} J/g\n")
+                rho = float(res.get("rho", float(self.arc_rho_edit.text().strip() or "2400.0")))
+                cp = float(res.get("cp", float(self.arc_cp_edit.text().strip() or "1071.0")))
+                hw = float(res.get("HW", cp * rho * float(res.get("deltaT", 0.0))))
+                f.write(f"H_vol = {hw / 1000.0:.4f} kJ/m^3 ({hw:.6e} J/m^3)\n")
+                mass_kg = self._parse_arc_cell_mass()
+                if mass_kg is not None:
+                    e_tot_kj = mass_kg * cp * float(res.get("deltaT", 0.0)) / 1000.0
+                    f.write(f"Cell_Mass = {mass_kg:.4f} kg\n")
+                    f.write(f"E_total = {e_tot_kj:.4f} kJ\n")
                 f.write(f"RMSE = {res['rmse']:.6e}\n")
                 f.write(f"耗时 = {res['elapsed']:.2f} s\n")
-            self.update_status(f"ARC 辨识参数已保存至: {file_path}")
-            QMessageBox.information(self, "保存成功", f"ARC 辨识参数已成功保存至:\n{file_path}")
-        except Exception as e:
-            QMessageBox.critical(self, "保存失败", f"保存出错: {str(e)}")
             self.update_status(f"ARC 辨识参数已保存至: {file_path}")
             QMessageBox.information(self, "保存成功", f"ARC 辨识参数已成功保存至:\n{file_path}")
         except Exception as e:

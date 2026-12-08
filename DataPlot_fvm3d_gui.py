@@ -891,21 +891,29 @@ class FVM3DMixin:
                 self.render_fvm3d_view()
                 self.canvas.draw()
                 QApplication.processEvents()
-                w, h = self.canvas.get_width_height()
-                rgba = np.frombuffer(self.canvas.buffer_rgba(), dtype=np.uint8).reshape((h, w, 4))
+                buf = self.canvas.buffer_rgba()
+                rgba = np.asarray(buf, dtype=np.uint8)
+                if rgba.ndim == 1:
+                    try:
+                        w_phys, h_phys = self.canvas.get_width_height(physical=True)
+                    except TypeError:
+                        w_phys, h_phys = self.canvas.get_width_height()
+                    rgba = rgba.reshape((h_phys, w_phys, 4))
                 frames_rgb.append(rgba[:, :, :3].copy())
+
+            h_min = min(fr.shape[0] for fr in frames_rgb)
+            w_min = min(fr.shape[1] for fr in frames_rgb)
+            w_even, h_even = max(2, w_min - (w_min % 2)), max(2, h_min - (h_min % 2))
 
             if ext == ".gif":
                 from PIL import Image
-                pil_frames = [Image.fromarray(fr) for fr in frames_rgb]
+                pil_frames = [Image.fromarray(fr[:h_even, :w_even, :]) for fr in frames_rgb]
                 pil_frames[0].save(
                     path, save_all=True, append_images=pil_frames[1:],
                     duration=int(1000 / fps), loop=0
                 )
             else:
                 ffmpeg_exe = shutil.which("ffmpeg")
-                h, w, _ = frames_rgb[0].shape
-                w_even, h_even = w - (w % 2), h - (h % 2)
                 if ffmpeg_exe:
                     cmd = [
                         ffmpeg_exe, "-y",

@@ -196,8 +196,10 @@ class PeukertMixin:
         """
         search_dirs = []
         if hasattr(sys, "_MEIPASS"):
+            search_dirs.append(os.path.join(sys._MEIPASS, "SVG"))
             search_dirs.append(sys._MEIPASS)
         script_dir = os.path.dirname(os.path.abspath(__file__))
+        search_dirs.append(os.path.join(script_dir, "SVG"))
         search_dirs.append(script_dir)
         search_dirs.append(os.path.join(script_dir, "assets"))
 
@@ -219,7 +221,7 @@ class PeukertMixin:
                             if fs_val > 100.0:
                                 sc = fs_val / 40.0
                                 tag = tag.replace(f'font-size="{fs_m.group(1)}px"', 'font-size="40px"')
-                                tag = tag.replace('transform="scale(1,-1)"', f'transform="scale({sc:.4f},-{sc:.4f})"')
+                                tag = tag.replace('scale(1,-1)', f'scale({sc:.4f},-{sc:.4f})')
                         tag = tag.replace('font-family="serif"', 'font-family="Microsoft YaHei"')
                         return tag
 
@@ -227,10 +229,16 @@ class PeukertMixin:
                     renderer = QSvgRenderer(svg_text.encode("utf-8"))
                     if renderer.isValid():
                         sz = renderer.defaultSize()
-                        aspect = (sz.height() / sz.width()) if sz.width() > 0 else 0.25
+                        vb = renderer.viewBoxF()
+                        vb_w = vb.width() if vb.width() > 0 else (sz.width() if sz.width() > 0 else 30000.0)
+                        vb_h = vb.height() if vb.height() > 0 else (sz.height() if sz.height() > 0 else 7500.0)
+                        aspect = vb_h / vb_w
+                        # 与热失控 SVG 模块统一物理字号比例 (0.016355 px/unit，保持原 Peukert 500px 字号)
+                        logical_w = min(float(target_width), max(220.0, vb_w * 0.016355))
+                        logical_h = max(40.0, logical_w * aspect)
                         dpr = 2.0
-                        w_px = int(round(target_width * dpr))
-                        h_px = max(40, int(round(target_width * aspect * dpr)))
+                        w_px = int(round(logical_w * dpr))
+                        h_px = int(round(logical_h * dpr))
                         pix = QPixmap(w_px, h_px)
                         pix.fill(Qt.transparent)
                         painter = QPainter(pix)
@@ -252,37 +260,42 @@ class PeukertMixin:
                             pix = pix.scaledToWidth(target_width, Qt.SmoothTransformation)
                         return pix
 
-        # Fallback: render with STIX serif math font (LaTeX/Times academic style)
+        # Fallback: render with STIX serif math font (LaTeX/Times academic style, scaled to target_width)
         import matplotlib as mpl
         with mpl.rc_context({"mathtext.fontset": "stix"}):
-            fig = Figure(figsize=(5.6, 1.35), dpi=180, facecolor="#f1f5f9")
+            dpr = 2.0
+            fig_w_in = max(3.6, target_width / 100.0)
+            fig_h_in = fig_w_in * 0.23
+            fig = Figure(figsize=(fig_w_in, fig_h_in), dpi=int(round(100 * dpr)), facecolor="#ffffff")
             FigureCanvasAgg(fig)
             ax = fig.add_axes([0, 0, 1, 1])
-            ax.set_facecolor("#f1f5f9")
+            ax.set_facecolor("#ffffff")
             ax.axis("off")
 
             cn_font = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 
-            ax.text(0.015, 0.74, "经典 Peukert：", fontsize=11.5, fontweight="bold",
+            ax.text(0.02, 0.73, "经典 Peukert：", fontsize=9.0, fontweight="bold",
                     color="#1e3a8a", va="center", ha="left", fontfamily=cn_font)
-            ax.text(0.225, 0.74, r"$C(i) = \frac{A}{i^n}$", fontsize=16.5,
+            ax.text(0.24, 0.73, r"$C(i) = \frac{A}{i^n}$", fontsize=12.0,
                     color="#0f172a", va="center", ha="left", usetex=False)
 
-            ax.text(0.455, 0.74, "广义 Peukert：", fontsize=11.5, fontweight="bold",
+            ax.text(0.46, 0.73, "广义 Peukert：", fontsize=9.0, fontweight="bold",
                     color="#1e3a8a", va="center", ha="left", fontfamily=cn_font)
-            ax.text(0.665, 0.74, r"$C(i) = \frac{C_m}{1 + (i/i_0)^n}$", fontsize=16.5,
+            ax.text(0.68, 0.73, r"$C(i) = \frac{C_m}{1 + (i/i_0)^n}$", fontsize=12.0,
                     color="#0f172a", va="center", ha="left", usetex=False)
 
-            ax.text(0.015, 0.25, "改进广义 Peukert 方程：", fontsize=11.5, fontweight="bold",
+            ax.text(0.02, 0.25, "改进广义 Peukert 方程：", fontsize=9.0, fontweight="bold",
                     color="#1e3a8a", va="center", ha="left", fontfamily=cn_font)
-            ax.text(0.365, 0.25, r"$C(i) = \frac{C_m(1 - i/i_1)}{(1 - i/i_1) + (i/i_0)^n}$", fontsize=17.0,
+            ax.text(0.37, 0.25, r"$C(i) = \frac{C_m(1 - i/i_1)}{(1 - i/i_1) + (i/i_0)^n}$", fontsize=12.5,
                     color="#0f172a", va="center", ha="left", usetex=False)
 
             buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=180, facecolor="#f1f5f9")
+            fig.savefig(buf, format="png", dpi=int(round(100 * dpr)), facecolor="#ffffff")
             buf.seek(0)
             pix = QPixmap()
             pix.loadFromData(buf.getvalue(), "PNG")
+            if not pix.isNull():
+                pix.setDevicePixelRatio(dpr)
             return pix
 
     def _build_peukert_panel(self) -> QWidget:
@@ -298,7 +311,7 @@ class PeukertMixin:
         # ------------------------------------------------------------------
         # 0. Model Equations Card (LaTeX mathtext rendered, collapsible)
         # ------------------------------------------------------------------
-        eq_box = QGroupBox("Peukert 核心方程")
+        eq_box = QGroupBox("Peukert 容量模型")
         eq_box.setCheckable(True)
         eq_box.setChecked(True)
         eq_content = QWidget()
@@ -307,8 +320,8 @@ class PeukertMixin:
         eq_content_lay.setSpacing(0)
 
         self.pk_eq_lbl = QLabel()
-        self.pk_eq_lbl.setAlignment(Qt.AlignCenter)
-        self.pk_eq_lbl.setStyleSheet("background-color: #f8fafc; border-radius: 4px; padding: 4px;")
+        self.pk_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.pk_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
         try:
             pix = self._load_or_render_peukert_eq_pixmap(target_width=500)
             if not pix.isNull():

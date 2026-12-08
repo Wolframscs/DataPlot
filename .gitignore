@@ -46,9 +46,11 @@ ENV/
 # Backup / Temporary monolithic files
 DataPlot_TOTAL.py
 
-# Release and deployment scripts (excluded from repository)
+# Release and deployment scripts & internal guides (excluded from repository)
 Publish_GitHub_Release.py
 Publish_GitHub_Release.bat
+RELEASE_GUIDE.md
+AGENTS.md
 
 # Algorithm prototypes and raw identification datasets (not for git release)
 Scheme_Adaptive_Substep_Identify/
