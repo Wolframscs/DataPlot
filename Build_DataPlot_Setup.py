@@ -45,7 +45,9 @@ def sync_version_from_gui():
         return
     with open(gui_file, 'r', encoding='utf-8') as f:
         gui_content = f.read()
-    match = re.search(r'setWindowTitle\(["\']DataPlot (v?\d+\.\d+\.\d+)["\']\)', gui_content)
+    match = re.search(r'^\s*APP_VERSION\s*=\s*["\'](v?\d+\.\d+\.\d+)["\']', gui_content, re.MULTILINE)
+    if not match:
+        match = re.search(r'setWindowTitle\(["\']DataPlot (v?\d+\.\d+\.\d+)["\']\)', gui_content)
     if not match:
         match = re.search(r'self\.version\s*=\s*["\'](v?\d+\.\d+\.\d+)["\']', gui_content)
     if match:

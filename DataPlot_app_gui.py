@@ -1,3 +1,5 @@
+APP_VERSION = "3.0.1"
+
 import os
 import sys
 import queue
@@ -594,11 +596,13 @@ class PrependFileHandler(logging.Handler):
 class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin, PeukertMixin):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("DataPlot v3.0.0")
+        self.setWindowTitle(f"DataPlot v{APP_VERSION}")
         
-        icon_path = resource_path('icon.ico')
-        if os.path.exists(icon_path):
-            self.setWindowIcon(QIcon(icon_path))
+        for rel_ico in (os.path.join('SVG', 'icon.ico'), 'icon.ico'):
+            icon_path = resource_path(rel_ico)
+            if os.path.exists(icon_path):
+                self.setWindowIcon(QIcon(icon_path))
+                break
             
         self.result_df = None
         self.CHUNK_SIZE = 100000
@@ -649,7 +653,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         self.marker_size_var = Var("5")
         self.markevery_var = Var("1")
         
-        self.version = "3.0.0"
+        self.version = APP_VERSION
         self._update_timer = None
         self._last_plot_time = 0
         self._is_loading_settings = False
@@ -3549,6 +3553,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         modes = []
         if getattr(self, 'peukert_last_result', None):
             modes.append(("peukert", "Peukert 容量估计"))
+        if getattr(self, 'sim_results', None):
+            modes.append(("sim1d", "1D 热失控仿真"))
         if getattr(self, 'fvm3d_last_result', None):
             modes.append(("fvm3d", "3D 瞬态热仿真"))
         if not modes:
@@ -3578,6 +3584,15 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
                 "全温域交叉验证矩阵",
                 "全温域交叉验证曲线",
                 "误差与容量衰减分析",
+            ]
+        elif mode_key == "sim1d":
+            views = [
+                "厚度方向各测点温度",
+                "反应物平均浓度",
+                "反应物平均反应速率",
+                "反应物最大反应速率",
+                "全域放热与加热功率",
+                "全部时程曲线",
             ]
         elif mode_key == "fvm3d":
             views = [
@@ -3612,6 +3627,8 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         mode_key = keys[m_idx]
         if mode_key == "peukert" and hasattr(self, 'import_peukert_to_general'):
             self.import_peukert_to_general(view_idx=v_idx)
+        elif mode_key == "sim1d" and hasattr(self, 'import_sim1d_to_general'):
+            self.import_sim1d_to_general(view_idx=v_idx)
         elif mode_key == "fvm3d" and hasattr(self, 'import_fvm3d_to_general'):
             self.import_fvm3d_to_general(view_idx=v_idx)
 
