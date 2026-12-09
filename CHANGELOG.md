@@ -4,6 +4,17 @@
 
 ---
 
+## [v3.0.2] - 2026-12-09
+
+### 1. 矢量公式与图标资源更新
+- **替换新版公式与程序图标**：全面切换至新版矢量公式与图标资源（`SVG/Peukert Cap Model.svg`、`SVG/1D TR Multi-Reaction.svg`、`SVG/ARC TR Simulation.svg`、`SVG/BatteryData.ico`），同步适配开发态、PyInstaller 打包与 Inno Setup 安装向导图标。
+
+### 2. 交互修复与工程维护
+- **Peukert 预测矩阵表格防压缩修复**：新增 `_adjust_peukert_pred_table_height()`，按实际行数动态锁定 `可用容量预测/Ah` 结果表高度，修复折叠上方 `测试参数输入表`/`模型配置` 面板时预测矩阵末行被布局裁切的问题。
+- **单一版本号常量与仓库清理**：在 `DataPlot_app_gui.py` 顶部统一定义 `APP_VERSION` 常量并同步适配打包/发布脚本；移出 `.gitignore` 的远程追踪。
+
+---
+
 ## [v3.0.1] - 2026-12-07
 
 ### 1. 1D 热失控与 ARC 模块交互与布局全面优化

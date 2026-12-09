@@ -612,7 +612,7 @@ class SimulationMixin:
         tr_eq_vlay = QVBoxLayout(tr_eq_content)
         tr_eq_vlay.setContentsMargins(2, 4, 2, 2)
         tr_eq_vlay.setSpacing(4)
-        tr_eq_pix = self._load_svg_formula_pixmap(["Multi-step reaction model.svg"])
+        tr_eq_pix = self._load_svg_formula_pixmap(["1D TR Multi-Reaction.svg", "Multi-step reaction model.svg"])
         if not tr_eq_pix.isNull():
             tr_eq_lbl = QLabel()
             tr_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -1103,7 +1103,7 @@ class SimulationMixin:
         arc_eq_vlay = QVBoxLayout(arc_eq_content)
         arc_eq_vlay.setContentsMargins(2, 4, 2, 2)
         arc_eq_vlay.setSpacing(4)
-        arc_eq_pix = self._load_svg_formula_pixmap(["ARC Model.svg"])
+        arc_eq_pix = self._load_svg_formula_pixmap(["ARC TR Simulation.svg", "ARC Model.svg"])
         if not arc_eq_pix.isNull():
             arc_eq_lbl = QLabel()
             arc_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)

@@ -2,7 +2,7 @@
 ; 使用前请下载并安装 Inno Setup (推荐版本 6.x)
 
 #define MyAppName "DataPlot"
-#define MyAppVersion "3.0.1"
+#define MyAppVersion "3.0.2"
 #define MyAppPublisher "Wolframs"
 #define MyAppExeName "DataPlot.exe"
 
@@ -18,7 +18,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=installer_output
 OutputBaseFilename=DataPlot_Setup
-SetupIconFile=SVG\icon.ico
+SetupIconFile=SVG\BatteryData.ico
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

@@ -1,4 +1,4 @@
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.0.2"
 
 import os
 import sys
@@ -598,7 +598,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         super().__init__()
         self.setWindowTitle(f"DataPlot v{APP_VERSION}")
         
-        for rel_ico in (os.path.join('SVG', 'icon.ico'), 'icon.ico'):
+        for rel_ico in (os.path.join('SVG', 'BatteryData.ico'), os.path.join('SVG', 'icon.ico'), 'icon.ico'):
             icon_path = resource_path(rel_ico)
             if os.path.exists(icon_path):
                 self.setWindowIcon(QIcon(icon_path))

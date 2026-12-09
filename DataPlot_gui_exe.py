@@ -86,7 +86,9 @@ cmd = [
 # 禁用 UPX。由于 UPX 压缩后的 PyInstaller 可执行文件极易被 Windows Defender 等杀毒软件误杀/隔离，这里默认禁用
 cmd.append('--noupx')
 
-if os.path.exists(os.path.join('SVG', 'icon.ico')):
+if os.path.exists(os.path.join('SVG', 'BatteryData.ico')):
+    cmd.append('--icon=SVG/BatteryData.ico')
+elif os.path.exists(os.path.join('SVG', 'icon.ico')):
     cmd.append('--icon=SVG/icon.ico')
 elif os.path.exists('icon.ico'):
     cmd.append('--icon=icon.ico')

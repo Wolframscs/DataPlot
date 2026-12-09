@@ -53,8 +53,8 @@ def resource_path(relative_path):
 def main():
     app = QApplication(sys.argv)
     
-    # 设置应用图标（优先 SVG/icon.ico，兼容根目录 icon.ico）
-    for rel_ico in (os.path.join('SVG', 'icon.ico'), 'icon.ico'):
+    # 设置应用图标（优先 SVG/BatteryData.ico，兼容旧名称与根目录）
+    for rel_ico in (os.path.join('SVG', 'BatteryData.ico'), os.path.join('SVG', 'icon.ico'), 'icon.ico'):
         icon_path = resource_path(rel_ico)
         if os.path.exists(icon_path):
             app.setWindowIcon(QIcon(icon_path))

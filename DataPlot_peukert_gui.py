@@ -203,9 +203,9 @@ class PeukertMixin:
         search_dirs.append(script_dir)
         search_dirs.append(os.path.join(script_dir, "assets"))
 
-        # 1) Prioritize SVG vector equation file (Peukert_Eq.svg)
+        # 1) Prioritize SVG vector equation file (Peukert Cap Model.svg)
         for d in search_dirs:
-            for fname in ("Peukert_Eq.svg", "peukert_equations.svg"):
+            for fname in ("Peukert Cap Model.svg", "Peukert_Eq.svg", "peukert_equations.svg"):
                 fpath = os.path.join(d, fname)
                 if os.path.isfile(fpath) and QSvgRenderer is not None:
                     with open(fpath, "r", encoding="utf-8") as sf:
@@ -707,9 +707,8 @@ class PeukertMixin:
         self.pk_pred_table = PeukertCopyPasteTable(0, 0)
         self.pk_pred_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.pk_pred_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.pk_pred_table.verticalHeader().setDefaultSectionSize(22)
-        self.pk_pred_table.setMinimumHeight(85)
-        self.pk_pred_table.setMaximumHeight(160)
+        self.pk_pred_table.verticalHeader().setDefaultSectionSize(24)
+        self.pk_pred_table.setFixedHeight(85)
         view_grid.addWidget(self.pk_pred_table, 7, 0, 1, 4)
 
         view_box_lay = QVBoxLayout(view_box)
@@ -981,6 +980,7 @@ class PeukertMixin:
         self.peukert_last_pred_data = None
         self.pk_pred_table.setRowCount(0)
         self.pk_pred_table.setColumnCount(0)
+        self._adjust_peukert_pred_table_height()
         self.pk_summary_text.clear()
         self.pk_summary_text.append("正在使用纯 NumPy 求解器执行参数辨识与全温域验证...")
 
@@ -1094,6 +1094,21 @@ class PeukertMixin:
             raise ValueError("输入为空")
         return [float(t) for t in tokens]
 
+    def _adjust_peukert_pred_table_height(self):
+        """根据预测矩阵行数动态锁定表格高度，防止折叠上方配置卡时被布局压缩裁切。"""
+        row_cnt = self.pk_pred_table.rowCount()
+        if row_cnt <= 0:
+            self.pk_pred_table.setFixedHeight(85)
+            return
+        header_h = max(
+            28,
+            self.pk_pred_table.horizontalHeader().sizeHint().height(),
+            self.pk_pred_table.horizontalHeader().height(),
+        )
+        row_h = self.pk_pred_table.verticalHeader().defaultSectionSize()
+        new_h = min(220, max(108, header_h + row_cnt * row_h + 10))
+        self.pk_pred_table.setFixedHeight(new_h)
+
     def _predict_peukert_point(self):
         res = self.peukert_last_result
         if not res:
@@ -1144,6 +1159,8 @@ class PeukertMixin:
                     item = QTableWidgetItem(f"{c_pred:.3f} Ah ({ret_pct:.1f}%)")
                     item.setTextAlignment(Qt.AlignCenter)
                     self.pk_pred_table.setItem(r_idx, c_idx, item)
+
+            self._adjust_peukert_pred_table_height()
 
             self.peukert_last_pred_data = {
                 "sample_name": res["sample_name"],
