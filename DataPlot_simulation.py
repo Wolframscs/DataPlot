@@ -15,13 +15,13 @@ import json
 import time
 import numpy as np
 import pandas as pd
-from PySide6.QtCore import QObject, Signal, QThread, Qt
-from PySide6.QtGui import QKeySequence, QPixmap, QPainter
+from PySide6.QtCore import QObject, Signal, QThread, Qt, QRectF, QSize
+from PySide6.QtGui import QKeySequence, QPixmap, QPainter, QColor
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
     QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog,
     QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QScrollArea, QFrame,
-    QMenu, QApplication, QButtonGroup
+    QMenu, QApplication, QButtonGroup, QSizePolicy
 )
 try:
     from PySide6.QtSvg import QSvgRenderer
@@ -466,8 +466,128 @@ class SimulationWorker(QThread):
             self.error_signal.emit(f"仿真计算异常: {err_msg}")
 
 
+class ResponsiveSvgWidget(QWidget):
+    """矢量公式自适应控件：完全跟随容器宽度等比无损缩放，纯白圆角背景，左对齐。"""
+
+    def __init__(self, svg_bytes: bytes, parent=None, pad_l=10, pad_r=6, pad_t=4, pad_b=4):
+        super().__init__(parent)
+        self._renderer = QSvgRenderer(svg_bytes) if QSvgRenderer is not None else None
+        self._pad_l = pad_l
+        self._pad_r = pad_r
+        self._pad_t = pad_t
+        self._pad_b = pad_b
+        self._last_w = -1
+
+        if self._renderer is not None and self._renderer.isValid():
+            vb = self._renderer.viewBoxF()
+            sz = self._renderer.defaultSize()
+            vb_w = vb.width() if vb.width() > 0 else (sz.width() if sz.width() > 0 else 30000.0)
+            vb_h = vb.height() if vb.height() > 0 else (sz.height() if sz.height() > 0 else 7500.0)
+            self._aspect = vb_h / vb_w
+        else:
+            self._aspect = 0.25
+
+        self.setMinimumWidth(120)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFixedHeight(self.heightForWidth(460))
+
+    def is_valid(self) -> bool:
+        return self._renderer is not None and self._renderer.isValid()
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, w: int) -> int:
+        avail_w = max(80, w - self._pad_l - self._pad_r)
+        return max(36, int(round(avail_w * self._aspect)) + self._pad_t + self._pad_b)
+
+    def sizeHint(self) -> QSize:
+        w = max(240, self.width() if self.width() > 0 else 460)
+        return QSize(w, self.heightForWidth(w))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        w = self.width()
+        if w > 0 and w != self._last_w:
+            self._last_w = w
+            target_h = self.heightForWidth(w)
+            if target_h != self.height():
+                self.setFixedHeight(target_h)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawRoundedRect(self.rect(), 4, 4)
+
+        if self.is_valid():
+            avail_w = max(1.0, float(self.width() - self._pad_l - self._pad_r))
+            avail_h = max(1.0, float(self.height() - self._pad_t - self._pad_b))
+            draw_w = avail_w
+            draw_h = draw_w * self._aspect
+            if draw_h > avail_h:
+                draw_h = avail_h
+                draw_w = draw_h / self._aspect
+            y_off = self._pad_t + (avail_h - draw_h) * 0.5
+            self._renderer.render(painter, QRectF(float(self._pad_l), y_off, draw_w, draw_h))
+        painter.end()
+
+
+def load_fixed_svg_bytes(filenames, base_file: str = __file__):
+    """从 SVG/ 目录定位并修正 MathJax SVG 字节流（兼容开发态与 PyInstaller _MEIPASS 环境）。"""
+    search_dirs = []
+    if hasattr(sys, "_MEIPASS"):
+        search_dirs.append(os.path.join(sys._MEIPASS, "SVG"))
+        search_dirs.append(sys._MEIPASS)
+    script_dir = os.path.dirname(os.path.abspath(base_file))
+    search_dirs.append(os.path.join(script_dir, "SVG"))
+    search_dirs.append(script_dir)
+    search_dirs.append(os.path.join(script_dir, "assets"))
+
+    for d in search_dirs:
+        for fname in filenames:
+            fpath = os.path.join(d, fname)
+            if not os.path.isfile(fpath):
+                continue
+            try:
+                with open(fpath, "r", encoding="utf-8") as sf:
+                    svg_text = sf.read()
+
+                def _fix_svg_text_tag(m):
+                    tag = m.group(0)
+                    fs_m = re.search(r'font-size="([0-9.]+)px"', tag)
+                    if fs_m:
+                        fs_val = float(fs_m.group(1))
+                        if fs_val > 100.0:
+                            sc = fs_val / 40.0
+                            tag = tag.replace(f'font-size="{fs_m.group(1)}px"', 'font-size="40px"')
+                            tag = tag.replace('scale(1,-1)', f'scale({sc:.4f},-{sc:.4f})')
+                    tag = tag.replace('font-family="serif"', 'font-family="Microsoft YaHei"')
+                    return tag
+
+                svg_text = re.sub(r"<text\b[^>]*>", _fix_svg_text_tag, svg_text)
+                return svg_text.encode("utf-8")
+            except Exception:
+                continue
+    return None
+
+
 class SimulationMixin:
     """热失控仿真与双动力学辨识挂载 Mixin，整合到 DataPlot GUI"""
+
+    @staticmethod
+    def _create_svg_formula_widget(filenames):
+        """创建随容器宽度等比无损缩放的 SVG 公式控件；若 SVG 缺失返回 None。"""
+        if QSvgRenderer is None:
+            return None
+        svg_bytes = load_fixed_svg_bytes(filenames, __file__)
+        if not svg_bytes:
+            return None
+        widget = ResponsiveSvgWidget(svg_bytes)
+        return widget if widget.is_valid() else None
 
     @staticmethod
     def _load_svg_formula_pixmap(filenames, px_per_unit: float = 0.016355, max_width: int = 560) -> QPixmap:
@@ -612,13 +732,10 @@ class SimulationMixin:
         tr_eq_vlay = QVBoxLayout(tr_eq_content)
         tr_eq_vlay.setContentsMargins(2, 4, 2, 2)
         tr_eq_vlay.setSpacing(4)
-        tr_eq_pix = self._load_svg_formula_pixmap(["1D TR Multi-Reaction.svg", "Multi-step reaction model.svg"])
-        if not tr_eq_pix.isNull():
-            tr_eq_lbl = QLabel()
-            tr_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            tr_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
-            tr_eq_lbl.setPixmap(tr_eq_pix)
-            tr_eq_vlay.addWidget(tr_eq_lbl)
+        tr_eq_svg = self._create_svg_formula_widget(["1D TR Multi-Reaction.svg", "Multi-step reaction model.svg"])
+        if tr_eq_svg is not None:
+            self.tr_eq_widget = tr_eq_svg
+            tr_eq_vlay.addWidget(tr_eq_svg)
         else:
             tr_eq_lbl = QLabel("热失控反应速率方程：da_k/dt = -A_k · exp(-Ea_k / (R·T)) · a_k^n_k · (1 - a_k)^m_k")
             tr_eq_lbl.setWordWrap(True)
@@ -1103,13 +1220,10 @@ class SimulationMixin:
         arc_eq_vlay = QVBoxLayout(arc_eq_content)
         arc_eq_vlay.setContentsMargins(2, 4, 2, 2)
         arc_eq_vlay.setSpacing(4)
-        arc_eq_pix = self._load_svg_formula_pixmap(["ARC TR Simulation.svg", "ARC Model.svg"])
-        if not arc_eq_pix.isNull():
-            arc_eq_lbl = QLabel()
-            arc_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            arc_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
-            arc_eq_lbl.setPixmap(arc_eq_pix)
-            arc_eq_vlay.addWidget(arc_eq_lbl)
+        arc_eq_svg = self._create_svg_formula_widget(["ARC TR Simulation.svg", "ARC Model.svg"])
+        if arc_eq_svg is not None:
+            self.arc_eq_widget = arc_eq_svg
+            arc_eq_vlay.addWidget(arc_eq_svg)
         else:
             arc_eq_lbl = QLabel("热失控反应速率方程：da/dt = -A · exp(-Ea / (R·T)) · a^n · (1 - a)^m")
             arc_eq_lbl.setWordWrap(True)

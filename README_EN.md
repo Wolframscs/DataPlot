@@ -370,7 +370,7 @@ DataPlot_QT/
 ├── DataPlot_peukert_engine.py         # Pure-NumPy Peukert & Arrhenius full-temp engine
 ├── DataPlot_peukert_gui.py            # Peukert capacity modeling GUI panel
 ├── Peukert_Eq.svg                     # Vector equation diagram for Peukert panel
-├── Build_DataPlot_Setup.py            # One-click PyInstaller + Inno Setup build script
+├── DataPlot_Build_DataPlot_Setup.py   # One-click PyInstaller + Inno Setup build script
 ├── DataPlot_gui_exe.py                # PyInstaller build specification
 └── setup.iss                          # Inno Setup installer configuration
 ```
@@ -390,7 +390,7 @@ python DataPlot_main.py
 
 ### One-Click Windows Installer Build
 ```powershell
-python Build_DataPlot_Setup.py
+python DataPlot_Build_DataPlot_Setup.py
 ```
 Automatically synchronizes the version number, builds the portable folder `dist/DataPlot/` via PyInstaller, and compiles `installer_output/DataPlot_Setup.exe` via Inno Setup.
 

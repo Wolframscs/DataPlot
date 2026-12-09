@@ -3,6 +3,10 @@
 本项目遵循语义化版本规范，所有重大更新、功能特性和 Bug 修复记录如下：
 
 ---
+## [v3.0.3] - 2026-12-09
+
+### 1. 矢量公式与图标资源更新
+- **替换新版公式与程序图标**：全面切换至新版矢量公式与图标资源（`SVG/Peukert Cap Model.svg`、`SVG/1D TR Multi-Reaction.svg`、`SVG/ARC TR Simulation.svg`、`SVG/BatteryData.ico`），同步适配开发态、PyInstaller 打包与 Inno Setup 安装向导图标。
 
 ## [v3.0.2] - 2026-12-09
 

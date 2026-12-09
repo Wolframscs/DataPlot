@@ -372,7 +372,7 @@ DataPlot_QT/
 ├── DataPlot_peukert_engine.py         # 纯 NumPy Peukert & Arrhenius 全温域辨识引擎
 ├── DataPlot_peukert_gui.py            # Peukert 全温域容量估计 GUI 面板
 ├── Peukert_Eq.svg                     # Peukert 核心方程矢量图
-├── Build_DataPlot_Setup.py            # PyInstaller + Inno Setup 一键打包脚本
+├── DataPlot_Build_DataPlot_Setup.py   # PyInstaller + Inno Setup 一键打包脚本
 ├── DataPlot_gui_exe.py                # PyInstaller 编译配置
 └── setup.iss                          # Inno Setup 安装包配置
 ```
@@ -392,7 +392,7 @@ python DataPlot_main.py
 
 ### Windows 一键打包安装包
 ```powershell
-python Build_DataPlot_Setup.py
+python DataPlot_Build_DataPlot_Setup.py
 ```
 自动同步版本号、调用 PyInstaller 生成绿色版 `dist/DataPlot/`，并调用 Inno Setup 编译生成安装程序 `installer_output/DataPlot_Setup.exe`。
 

@@ -319,21 +319,36 @@ class PeukertMixin:
         eq_content_lay.setContentsMargins(2, 2, 2, 2)
         eq_content_lay.setSpacing(0)
 
-        self.pk_eq_lbl = QLabel()
-        self.pk_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.pk_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
+        svg_widget = None
         try:
-            pix = self._load_or_render_peukert_eq_pixmap(target_width=500)
-            if not pix.isNull():
-                self.pk_eq_lbl.setPixmap(pix)
-            else:
-                raise RuntimeError("Empty pixmap")
+            from DataPlot_simulation import ResponsiveSvgWidget, load_fixed_svg_bytes
+            svg_bytes = load_fixed_svg_bytes(("Peukert Cap Model.svg", "Peukert_Eq.svg", "peukert_equations.svg"), __file__)
+            if svg_bytes:
+                cand = ResponsiveSvgWidget(svg_bytes)
+                if cand.is_valid():
+                    svg_widget = cand
         except Exception:
-            self.pk_eq_lbl.setText(
-                "经典 Peukert: C(i) = A / i^n   |   广义 Peukert: C(i) = C_m / [1 + (i/i0)^n]\n"
-                "改进广义 Peukert 方程: C(i) = C_m(1 - i/i1) / [(1 - i/i1) + (i/i0)^n]"
-            )
-        eq_content_lay.addWidget(self.pk_eq_lbl)
+            svg_widget = None
+
+        if svg_widget is not None:
+            self.pk_eq_lbl = svg_widget
+            eq_content_lay.addWidget(svg_widget)
+        else:
+            self.pk_eq_lbl = QLabel()
+            self.pk_eq_lbl.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            self.pk_eq_lbl.setStyleSheet("background-color: #ffffff; border-radius: 4px; padding: 4px 6px 4px 10px;")
+            try:
+                pix = self._load_or_render_peukert_eq_pixmap(target_width=500)
+                if not pix.isNull():
+                    self.pk_eq_lbl.setPixmap(pix)
+                else:
+                    raise RuntimeError("Empty pixmap")
+            except Exception:
+                self.pk_eq_lbl.setText(
+                    "经典 Peukert: C(i) = A / i^n   |   广义 Peukert: C(i) = C_m / [1 + (i/i0)^n]\n"
+                    "改进广义 Peukert 方程: C(i) = C_m(1 - i/i1) / [(1 - i/i1) + (i/i0)^n]"
+                )
+            eq_content_lay.addWidget(self.pk_eq_lbl)
 
         eq_box_lay = QVBoxLayout(eq_box)
         eq_box_lay.setContentsMargins(4, 4, 4, 4)
