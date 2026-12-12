@@ -657,38 +657,37 @@ class PeukertMixin:
         self.pk_fs_uniform_edit.setToolTip("填写数值后点击更新将统一覆盖全部文字字号；留空则按下方各项字号分别绘制")
         self.pk_fs_uniform_edit.returnPressed.connect(self._render_peukert_current_view)
         pk_font_row.addWidget(self.pk_fs_uniform_edit)
-        view_grid.addLayout(pk_font_row, 3, 0, 1, 4)
-
-        pk_fs_grid = QGridLayout()
-        pk_fs_grid.setContentsMargins(0, 2, 0, 2)
-        pk_fs_grid.setHorizontalSpacing(4)
-        pk_fs_grid.setVerticalSpacing(4)
-
-        pk_fs_grid.addWidget(QLabel("标题字号:"), 0, 0)
-        self.pk_fs_title_edit = QLineEdit("11.0")
-        self.pk_fs_title_edit.returnPressed.connect(self._render_peukert_current_view)
-        pk_fs_grid.addWidget(self.pk_fs_title_edit, 0, 1)
-
-        pk_fs_grid.addWidget(QLabel("标签字号:"), 0, 2)
-        self.pk_fs_axis_edit = QLineEdit("10.5")
-        self.pk_fs_axis_edit.returnPressed.connect(self._render_peukert_current_view)
-        pk_fs_grid.addWidget(self.pk_fs_axis_edit, 0, 3)
-
-        pk_fs_grid.addWidget(QLabel("刻度字号:"), 0, 4)
-        self.pk_fs_tick_edit = QLineEdit("9.5")
-        self.pk_fs_tick_edit.returnPressed.connect(self._render_peukert_current_view)
-        pk_fs_grid.addWidget(self.pk_fs_tick_edit, 0, 5)
-
-        pk_fs_grid.addWidget(QLabel("图例字号:"), 1, 0)
-        self.pk_fs_legend_edit = QLineEdit("9.0")
-        self.pk_fs_legend_edit.returnPressed.connect(self._render_peukert_current_view)
-        pk_fs_grid.addWidget(self.pk_fs_legend_edit, 1, 1)
 
         self.pk_update_font_btn = QPushButton("更新")
         self.pk_update_font_btn.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         self.pk_update_font_btn.clicked.connect(self._render_peukert_current_view)
-        pk_fs_grid.addWidget(self.pk_update_font_btn, 1, 2, 1, 4)
-        view_grid.addLayout(pk_fs_grid, 4, 0, 1, 4)
+        pk_font_row.addWidget(self.pk_update_font_btn)
+        view_grid.addLayout(pk_font_row, 3, 0, 1, 4)
+
+        pk_fs_row = QHBoxLayout()
+        pk_fs_row.setContentsMargins(0, 2, 0, 2)
+        pk_fs_row.setSpacing(4)
+
+        pk_fs_row.addWidget(QLabel("标题:"))
+        self.pk_fs_title_edit = QLineEdit("11.0")
+        self.pk_fs_title_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_row.addWidget(self.pk_fs_title_edit, 1)
+
+        pk_fs_row.addWidget(QLabel("标签:"))
+        self.pk_fs_axis_edit = QLineEdit("10.5")
+        self.pk_fs_axis_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_row.addWidget(self.pk_fs_axis_edit, 1)
+
+        pk_fs_row.addWidget(QLabel("刻度:"))
+        self.pk_fs_tick_edit = QLineEdit("9.5")
+        self.pk_fs_tick_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_row.addWidget(self.pk_fs_tick_edit, 1)
+
+        pk_fs_row.addWidget(QLabel("图例:"))
+        self.pk_fs_legend_edit = QLineEdit("9.0")
+        self.pk_fs_legend_edit.returnPressed.connect(self._render_peukert_current_view)
+        pk_fs_row.addWidget(self.pk_fs_legend_edit, 1)
+        view_grid.addLayout(pk_fs_row, 4, 0, 1, 4)
 
         # Multi-temperature x Multi-rate batch predictor (delimited by 、)
         view_grid.addWidget(QLabel("工况预测 T/℃:"), 5, 0)

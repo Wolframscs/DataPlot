@@ -389,7 +389,7 @@ class FVM3DMixin:
 
         font_fam_row.addWidget(QLabel("统一字号:"))
         self.fvm3d_fs_uniform_edit = QLineEdit("")
-        self.fvm3d_fs_uniform_edit.setPlaceholderText("留空按各项")
+        self.fvm3d_fs_uniform_edit.setPlaceholderText("空值按各项字号绘制")
         self.fvm3d_fs_uniform_edit.setFixedWidth(74)
         self.fvm3d_fs_uniform_edit.setToolTip("填写数值后点击更新将统一覆盖全部文字字号；留空则按下方各项字号分别绘制")
         self.fvm3d_fs_uniform_edit.returnPressed.connect(self.render_fvm3d_view)

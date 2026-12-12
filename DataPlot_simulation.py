@@ -566,8 +566,17 @@ def load_fixed_svg_bytes(filenames, base_file: str = __file__):
                             tag = tag.replace(f'font-size="{fs_m.group(1)}px"', 'font-size="40px"')
                             tag = tag.replace('scale(1,-1)', f'scale({sc:.4f},-{sc:.4f})')
                     tag = tag.replace('font-family="serif"', 'font-family="Microsoft YaHei"')
+                    if 'font-weight=' not in tag:
+                        tag = tag.replace('<text ', '<text font-weight="normal" ', 1)
+                    if 'stroke=' not in tag:
+                        tag = tag.replace('<text ', '<text stroke="none" ', 1)
                     return tag
 
+                # 消除 Qt QSvgRenderer 将 stroke="currentColor" stroke-width="0" 渲染为 1px 粗描边导致的公式发黑/加粗现象
+                svg_text = svg_text.replace(
+                    'stroke="currentColor" fill="currentColor" stroke-width="0"',
+                    'stroke="none" fill="#0f172a"'
+                )
                 svg_text = re.sub(r"<text\b[^>]*>", _fix_svg_text_tag, svg_text)
                 return svg_text.encode("utf-8")
             except Exception:
@@ -707,7 +716,10 @@ class SimulationMixin:
         mode_vlay.addWidget(self.sim_submode_widget)
 
         self._sim_cat_submodes = {
-            0: [(4, "Peukert 容量估计 (Peukert & Arrhenius)")],
+            0: [
+                (4, "Peukert 容量估计 (Peukert & Arrhenius)"),
+                (5, "归一化电压模型 (NDARC Normalized Model)"),
+            ],
             1: [
                 (2, "0D 热失控动力学参数辨识 (ARC TR Simulation)"),
                 (1, "1D 热失控动力学参数辨识 (1D TR Multi-Reaction)"),
@@ -1479,11 +1491,18 @@ class SimulationMixin:
         self.widget_peukert_mode = self._build_peukert_panel()
         sim_main_layout.addWidget(self.widget_peukert_mode)
 
+        # ======================================================================
+        # 模式 6: NDARC 归一化电池电压与集总热模型 (NDARC Normalized Model)
+        # ======================================================================
+        self.widget_normmodel_mode = self._build_normmodel_panel()
+        sim_main_layout.addWidget(self.widget_normmodel_mode)
+
         # 初始视图状态切换
         self.widget_tr_ident_mode.setVisible(False)
         self.widget_arc_ident_mode.setVisible(False)
         self.widget_fvm3d_mode.setVisible(False)
         self.widget_peukert_mode.setVisible(False)
+        self.widget_normmodel_mode.setVisible(False)
         self.set_sim_mode(4)
         self.sim_frame.setVisible(False)
         control_layout.addWidget(self.sim_frame)
@@ -1548,7 +1567,7 @@ class SimulationMixin:
         if not getattr(self, '_syncing_sim_cat', False) and hasattr(self, 'sim_cat_group'):
             self._syncing_sim_cat = True
             try:
-                cat_id = 0 if idx == 4 else (2 if idx == 3 else 1)
+                cat_id = 0 if idx in (4, 5) else (2 if idx == 3 else 1)
                 btn = self.sim_cat_group.button(cat_id)
                 if btn:
                     btn.setChecked(True)
@@ -1570,6 +1589,7 @@ class SimulationMixin:
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(False)
         elif idx == 1:
             # 1D TR 动力学参数辨识
             self.tr_eq_box.setVisible(True)
@@ -1580,6 +1600,7 @@ class SimulationMixin:
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(False)
         elif idx == 2:
             # ARC 热失控动力学参数辨识
             self.tr_eq_box.setVisible(False)
@@ -1590,6 +1611,7 @@ class SimulationMixin:
             self.widget_arc_ident_mode.setVisible(True)
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(False)
         elif idx == 3:
             # 3D 瞬态热仿真 (3D FVM Thermal)
             self.tr_eq_box.setVisible(False)
@@ -1600,6 +1622,7 @@ class SimulationMixin:
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(True)
             self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(False)
         elif idx == 4:
             # Peukert 倍率与全温域容量模型辨识
             self.tr_eq_box.setVisible(False)
@@ -1610,6 +1633,18 @@ class SimulationMixin:
             self.widget_arc_ident_mode.setVisible(False)
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(True)
+            self.widget_normmodel_mode.setVisible(False)
+        elif idx == 5:
+            # NDARC 归一化电池电压模型
+            self.tr_eq_box.setVisible(False)
+            self.shared_geom_box.setVisible(False)
+            self.shared_ctrl_box.setVisible(False)
+            self.widget_sim_mode.setVisible(False)
+            self.widget_tr_ident_mode.setVisible(False)
+            self.widget_arc_ident_mode.setVisible(False)
+            self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(True)
 
     # --------------------------------------------------------------------------
     # 仿真表格增删与填充辅助

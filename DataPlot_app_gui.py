@@ -1,4 +1,4 @@
-APP_VERSION = "3.0.3"
+APP_VERSION = "3.1.0"
 
 import os
 import sys
@@ -42,6 +42,7 @@ from DataPlot_settings_manager import SettingsMixin
 from DataPlot_simulation import SimulationMixin
 from DataPlot_fvm3d_gui import FVM3DMixin
 from DataPlot_peukert_gui import PeukertMixin
+from DataPlot_normmodel_gui import NormModelMixin
 
 def resource_path(relative_path):
     """ 获取资源的绝对路径，兼容开发环境与PyInstaller打包后的环境 """
@@ -593,7 +594,7 @@ class PrependFileHandler(logging.Handler):
             self.handleError(record)
 
 
-class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin, PeukertMixin):
+class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin, ExcelExporterMixin, SettingsMixin, SimulationMixin, FVM3DMixin, PeukertMixin, NormModelMixin):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"DataPlot v{APP_VERSION}")
@@ -3789,7 +3790,7 @@ class PlotterGUI(QMainWindow, DataLoaderMixin, BatteryMathMixin, PlotEngineMixin
         try:
             if hasattr(self, 'stop_fvm3d_playback'):
                 self.stop_fvm3d_playback()
-            for w_attr in ('tr_id_worker', 'sim_worker', 'arc_id_worker', 'fvm3d_worker', 'peukert_worker'):
+            for w_attr in ('tr_id_worker', 'sim_worker', 'arc_id_worker', 'fvm3d_worker', 'peukert_worker', 'normmodel_worker'):
                 w = getattr(self, w_attr, None)
                 if w is not None and hasattr(w, 'isRunning') and w.isRunning():
                     try:
