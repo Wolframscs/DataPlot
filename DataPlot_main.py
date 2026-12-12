@@ -8,7 +8,7 @@ if hasattr(sys.stdout, 'reconfigure'):
     except Exception:
         pass
 if hasattr(sys.stderr, 'reconfigure'):
-    try:
+    try: 
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
