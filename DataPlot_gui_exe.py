@@ -55,6 +55,8 @@ cmd = [
     '--hidden-import=DataPlot_peukert_gui',
     '--hidden-import=DataPlot_normmodel_engine',
     '--hidden-import=DataPlot_normmodel_gui',
+    '--hidden-import=DataPlot_hgp_engine',
+    '--hidden-import=DataPlot_hgp_gui',
     '--collect-all=openpyxl',
     '--optimize=2',
     '--noconsole',

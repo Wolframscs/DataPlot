@@ -719,6 +719,7 @@ class SimulationMixin:
             0: [
                 (4, "Peukert 容量估计 (Peukert & Arrhenius)"),
                 (5, "归一化电压模型 (NDARC Normalized Model)"),
+                (6, "产热功率与 DCR 提取 (HGP & DCR)"),
             ],
             1: [
                 (2, "0D 热失控动力学参数辨识 (ARC TR Simulation)"),
@@ -1497,12 +1498,19 @@ class SimulationMixin:
         self.widget_normmodel_mode = self._build_normmodel_panel()
         sim_main_layout.addWidget(self.widget_normmodel_mode)
 
+        # ======================================================================
+        # 模式 7: 产热功率与 DCR 提取 (HGP & DCR)
+        # ======================================================================
+        self.widget_hgp_mode = self._build_hgp_panel()
+        sim_main_layout.addWidget(self.widget_hgp_mode)
+
         # 初始视图状态切换
         self.widget_tr_ident_mode.setVisible(False)
         self.widget_arc_ident_mode.setVisible(False)
         self.widget_fvm3d_mode.setVisible(False)
         self.widget_peukert_mode.setVisible(False)
         self.widget_normmodel_mode.setVisible(False)
+        self.widget_hgp_mode.setVisible(False)
         self.set_sim_mode(4)
         self.sim_frame.setVisible(False)
         control_layout.addWidget(self.sim_frame)
@@ -1567,7 +1575,7 @@ class SimulationMixin:
         if not getattr(self, '_syncing_sim_cat', False) and hasattr(self, 'sim_cat_group'):
             self._syncing_sim_cat = True
             try:
-                cat_id = 0 if idx in (4, 5) else (2 if idx == 3 else 1)
+                cat_id = 0 if idx in (4, 5, 6) else (2 if idx == 3 else 1)
                 btn = self.sim_cat_group.button(cat_id)
                 if btn:
                     btn.setChecked(True)
@@ -1579,6 +1587,10 @@ class SimulationMixin:
                 self.stop_fvm3d_playback()
             if hasattr(self, '_unbind_fvm3d_cursor_events'):
                 self._unbind_fvm3d_cursor_events()
+        _w_hgp = getattr(self, 'widget_hgp_mode', None)
+        if idx == 6 and _w_hgp is None:
+            idx = 4
+            self._current_sim_mode = 4
         if idx == 0:
             # 1D 热失控仿真计算
             self.tr_eq_box.setVisible(True)
@@ -1590,6 +1602,8 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
             self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
         elif idx == 1:
             # 1D TR 动力学参数辨识
             self.tr_eq_box.setVisible(True)
@@ -1601,6 +1615,8 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
             self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
         elif idx == 2:
             # ARC 热失控动力学参数辨识
             self.tr_eq_box.setVisible(False)
@@ -1612,6 +1628,8 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
             self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
         elif idx == 3:
             # 3D 瞬态热仿真 (3D FVM Thermal)
             self.tr_eq_box.setVisible(False)
@@ -1623,6 +1641,8 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(True)
             self.widget_peukert_mode.setVisible(False)
             self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
         elif idx == 4:
             # Peukert 倍率与全温域容量模型辨识
             self.tr_eq_box.setVisible(False)
@@ -1634,6 +1654,8 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(True)
             self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
         elif idx == 5:
             # NDARC 归一化电池电压模型
             self.tr_eq_box.setVisible(False)
@@ -1645,6 +1667,21 @@ class SimulationMixin:
             self.widget_fvm3d_mode.setVisible(False)
             self.widget_peukert_mode.setVisible(False)
             self.widget_normmodel_mode.setVisible(True)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(False)
+        elif idx == 6:
+            # 产热功率与 DCR 提取 (HGP & DCR)
+            self.tr_eq_box.setVisible(False)
+            self.shared_geom_box.setVisible(False)
+            self.shared_ctrl_box.setVisible(False)
+            self.widget_sim_mode.setVisible(False)
+            self.widget_tr_ident_mode.setVisible(False)
+            self.widget_arc_ident_mode.setVisible(False)
+            self.widget_fvm3d_mode.setVisible(False)
+            self.widget_peukert_mode.setVisible(False)
+            self.widget_normmodel_mode.setVisible(False)
+            if _w_hgp is not None:
+                _w_hgp.setVisible(True)
 
     # --------------------------------------------------------------------------
     # 仿真表格增删与填充辅助
