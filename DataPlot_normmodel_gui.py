@@ -809,10 +809,8 @@ class NormModelMixin:
         self.nm_fs_unified = QLineEdit()
         self.nm_fs_unified.setPlaceholderText("空值按各项字号绘制")
         row_fnt.addWidget(self.nm_fs_unified, 1)
-        btn_upd = QPushButton("更新绘图")
-        btn_upd.setStyleSheet(
-            "background-color:#2563eb; color:white; font-weight:bold; padding:5px 10px; border-radius:4px;"
-        )
+        btn_upd = QPushButton("更新")
+        btn_upd.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_upd.clicked.connect(self._nm_update_plot)
         row_fnt.addWidget(btn_upd)
         post_lay.addLayout(row_fnt)

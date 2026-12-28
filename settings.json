@@ -77,11 +77,11 @@
     "win_height_pct": "0.85",
     "canvas_bg": "默认(白色)",
     "last_browse_dir": "E:\\Antigravity\\DataPlot\\DataPlot_QT",
-    "hgp_last_data_dir": "",
-    "hgp_last_ocv_dir": "",
-    "hgp_ocv_source": "LFP",
-    "hgp_ocv_path": "",
-    "hgp_ocv_sheet": null,
+    "hgp_last_data_dir": "E:\\Antigravity\\DataPlot\\DataPlot_QT\\Battery Test\\0.5P",
+    "hgp_last_ocv_dir": "E:\\Antigravity\\DataPlot\\DataPlot_QT\\Battery Test\\0.5P",
+    "hgp_ocv_source": "custom",
+    "hgp_ocv_path": "E:/Antigravity/DataPlot/DataPlot_QT/Battery Test/0.5P/CELL_OCV.xlsx",
+    "hgp_ocv_sheet": "Sheet1",
     "hgp_ocv_soc_col": "SOC",
     "hgp_ocv_val_col": "avOCV"
 }

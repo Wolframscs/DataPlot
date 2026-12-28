@@ -173,9 +173,6 @@ class HGPMixin:
         btn_sel_ocv.clicked.connect(self._hgp_select_ocv_file)
         btn_prev_ocv = QPushButton("预览")
         btn_prev_ocv.setToolTip("在右侧画布预览当前选中的 SOC-OCV 曲线")
-        btn_prev_ocv.setStyleSheet(
-            "background-color:#2563eb; color:white; font-weight:bold; padding:4px 10px; border-radius:4px;"
-        )
         btn_prev_ocv.clicked.connect(self._hgp_preview_ocv)
         row_ocv.addWidget(self.hgp_ocv_src_combo, 1)
         row_ocv.addWidget(btn_sel_ocv)
@@ -187,13 +184,10 @@ class HGPMixin:
         row_sheet.addWidget(QLabel("目标 Sheet:"))
         self.hgp_sheet_combo = QComboBox()
         self.hgp_sheet_combo.setEditable(True)
-        self.hgp_sheet_combo.addItem("(自动探测)", "")
-        self.hgp_sheet_combo.setToolTip("添加 Excel 文件后自动列出所有 Sheet，选择后点击「加载表头」读取列与工步")
+        self.hgp_sheet_combo.addItem("Auto Detection", "")
+        self.hgp_sheet_combo.setToolTip("添加 Excel 文件后自动列出所有 Sheet，选择后点击「加载」读取列与工步")
         self.hgp_sheet_combo.currentIndexChanged.connect(self._hgp_on_sheet_changed)
-        btn_load_hdr = QPushButton("加载表头")
-        btn_load_hdr.setStyleSheet(
-            "background-color:#2563eb; color:white; font-weight:bold; padding:4px 10px; border-radius:4px;"
-        )
+        btn_load_hdr = QPushButton("加载")
         btn_load_hdr.clicked.connect(self._hgp_load_headers)
         row_sheet.addWidget(self.hgp_sheet_combo, 1)
         row_sheet.addWidget(btn_load_hdr)
@@ -278,10 +272,8 @@ class HGPMixin:
         self.hgp_temp_filter_edit.textChanged.connect(self._hgp_filter_temp_checks)
         row_thdr.addWidget(self.hgp_temp_filter_edit, 1)
         btn_t_all = QPushButton("全选")
-        btn_t_all.setFixedWidth(48)
         btn_t_all.clicked.connect(lambda: self._hgp_set_all_temps(True))
         btn_t_clr = QPushButton("清空")
-        btn_t_clr.setFixedWidth(48)
         btn_t_clr.clicked.connect(lambda: self._hgp_set_all_temps(False))
         row_thdr.addWidget(btn_t_all)
         row_thdr.addWidget(btn_t_clr)
@@ -462,10 +454,8 @@ class HGPMixin:
         self.hgp_fs_unified = QLineEdit()
         self.hgp_fs_unified.setPlaceholderText("留空按...")
         row_fnt.addWidget(self.hgp_fs_unified, 1)
-        btn_upd = QPushButton("更新绘图")
-        btn_upd.setStyleSheet(
-            "background-color:#2563eb; color:white; font-weight:bold; padding:5px 10px; border-radius:4px;"
-        )
+        btn_upd = QPushButton("更新")
+        btn_upd.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_upd.clicked.connect(self._hgp_update_plot)
         row_fnt.addWidget(btn_upd)
         post_lay.addLayout(row_fnt)
@@ -599,7 +589,7 @@ class HGPMixin:
         self._hgp_refresh_file_list()
         self.hgp_sheet_combo.blockSignals(True)
         self.hgp_sheet_combo.clear()
-        self.hgp_sheet_combo.addItem("(自动探测)", "")
+        self.hgp_sheet_combo.addItem("Auto Detection", "")
         self.hgp_sheet_combo.blockSignals(False)
         self._hgp_log("[HGP & DCR] 已清空待分析文件列表。")
 
@@ -615,7 +605,7 @@ class HGPMixin:
     # --------------------------------------------------------------------------
     def _hgp_get_selected_sheet(self):
         txt = self.hgp_sheet_combo.currentText().strip()
-        if not txt or txt in ("(自动探测)", "(CSV)"):
+        if not txt or txt in ("Auto Detection", "(CSV)"):
             return None
         return txt
 

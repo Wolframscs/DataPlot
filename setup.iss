@@ -2,7 +2,7 @@
 ; 使用前请下载并安装 Inno Setup (推荐版本 6.x)
 
 #define MyAppName "DataPlot"
-#define MyAppVersion "3.2.0"
+#define MyAppVersion "3.2.1"
 #define MyAppPublisher "Wolframs"
 #define MyAppExeName "DataPlot.exe"
 
