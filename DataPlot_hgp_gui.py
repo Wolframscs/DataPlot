@@ -110,19 +110,33 @@ class HGPMixin:
         self.hgp_ocv_sheet = None
         self.hgp_ocv_soc_col = "SOC"
         self.hgp_ocv_val_col = "avOCV"
+        self.hgp_last_data_dir = ""
+        self.hgp_last_ocv_dir = ""
 
-        # ── 0. 核心方程卡片 ──
+        # ── 0. 核心方程卡片（加载 SVG/HGP.svg，随宽度等比缩放） ──
         eq_box, eq_lay = self._hgp_make_collapsible_box("产热功率与 DCR 物理拆解方程", checked=True)
-        lbl_eq = QLabel(
-            "不可逆产热功率:  P_heat = (U - OCV(SOC)) · I\n"
-            "等效产热内阻:    R_eq,cell = (∫P_heat dt / ∫I² dt) × 1000  [mΩ]\n"
-            "纯 JR 物理拆解:  R_eq,JR = R_eq,cell - R_struct,   DCR_JR = DCR_cell - R_struct"
-        )
-        lbl_eq.setStyleSheet(
-            "background:#ffffff; color:#0f172a; padding:8px; border:1px solid #cbd5e1; "
-            "border-radius:4px; font-family:'Microsoft YaHei', Consolas, monospace; font-size:11.5px;"
-        )
-        eq_lay.addWidget(lbl_eq)
+        svg_loaded = False
+        try:
+            from DataPlot_simulation import ResponsiveSvgWidget, load_fixed_svg_bytes
+            svg_bytes = load_fixed_svg_bytes(("HGP.svg",), __file__)
+            if svg_bytes:
+                w_svg = ResponsiveSvgWidget(svg_bytes)
+                if w_svg.is_valid():
+                    eq_lay.addWidget(w_svg)
+                    svg_loaded = True
+        except Exception:
+            svg_loaded = False
+        if not svg_loaded:
+            lbl_eq = QLabel(
+                "不可逆产热功率:  P_heat = (U - OCV(SOC)) · I\n"
+                "等效产热内阻:    R_eq,cell = (∫P_heat dt / ∫I² dt) × 1000  [mΩ]\n"
+                "纯 JR 物理拆解:  R_eq,JR = R_eq,cell - R_struct,   DCR_JR = DCR_cell - R_struct"
+            )
+            lbl_eq.setStyleSheet(
+                "background:#ffffff; color:#0f172a; padding:8px; border:1px solid #cbd5e1; "
+                "border-radius:4px; font-family:'Microsoft YaHei', Consolas, monospace; font-size:11.5px;"
+            )
+            eq_lay.addWidget(lbl_eq)
         layout.addWidget(eq_box)
 
         # ── 1. 测试文件与 OCV 导入 ──
@@ -154,21 +168,19 @@ class HGPMixin:
         self.hgp_ocv_src_combo.addItem("NMC 示例 OCV (0.05C)", "NMC")
         self.hgp_ocv_src_combo.addItem("NCA 示例 OCV (0.05C)", "NCA")
         self.hgp_ocv_src_combo.currentIndexChanged.connect(self._hgp_on_ocv_src_changed)
-        row_ocv.addWidget(self.hgp_ocv_src_combo, 1)
-        io_lay.addLayout(row_ocv)
-
-        self.hgp_custom_ocv_row = QWidget()
-        cocv_lay = QHBoxLayout(self.hgp_custom_ocv_row)
-        cocv_lay.setContentsMargins(0, 0, 0, 0)
-        cocv_lay.setSpacing(4)
-        self.hgp_ocv_path_edit = QLineEdit()
-        self.hgp_ocv_path_edit.setReadOnly(True)
-        self.hgp_ocv_path_edit.setPlaceholderText("请选择 SOC-OCV 标定文件 (xlsx/csv)...")
         btn_sel_ocv = QPushButton("选择OCV")
+        btn_sel_ocv.setToolTip("弹窗选择自定义 SOC-OCV 标定文件 (xlsx/csv)")
         btn_sel_ocv.clicked.connect(self._hgp_select_ocv_file)
-        cocv_lay.addWidget(self.hgp_ocv_path_edit, 1)
-        cocv_lay.addWidget(btn_sel_ocv)
-        io_lay.addWidget(self.hgp_custom_ocv_row)
+        btn_prev_ocv = QPushButton("预览")
+        btn_prev_ocv.setToolTip("在右侧画布预览当前选中的 SOC-OCV 曲线")
+        btn_prev_ocv.setStyleSheet(
+            "background-color:#2563eb; color:white; font-weight:bold; padding:4px 10px; border-radius:4px;"
+        )
+        btn_prev_ocv.clicked.connect(self._hgp_preview_ocv)
+        row_ocv.addWidget(self.hgp_ocv_src_combo, 1)
+        row_ocv.addWidget(btn_sel_ocv)
+        row_ocv.addWidget(btn_prev_ocv)
+        io_lay.addLayout(row_ocv)
 
         row_sheet = QHBoxLayout()
         row_sheet.setSpacing(4)
@@ -216,30 +228,30 @@ class HGPMixin:
 
         def _make_col_combo(tip: str = "") -> QComboBox:
             cb = QComboBox()
-            cb.addItem("(None)")
+            cb.addItem("Null")
             if tip:
                 cb.setToolTip(tip)
             return cb
 
-        self.hgp_col_cycle = _make_col_combo("循环号所在列（可选，选 (None) 则视为单循环）")
+        self.hgp_col_cycle = _make_col_combo("循环号所在列（可选，选 Null 则视为单循环）")
         self.hgp_col_step_type = _make_col_combo("工步状态/工步类型所在列")
         self.hgp_col_step_type.currentIndexChanged.connect(self._hgp_refresh_step_values)
         self.hgp_col_time_rel = _make_col_combo("工步相对时间列（优先使用）")
         self.hgp_col_time_abs = _make_col_combo("绝对测试时间列（备用）")
         self.hgp_col_voltage = _make_col_combo("电芯端电压列（必选）")
         self.hgp_col_current = _make_col_combo("电芯电流列（必选）")
-        self.hgp_col_raw_cap = _make_col_combo("原始实测容量列（可选，默认 (None)；选中后随明细表一并保存）")
-        self.hgp_col_raw_energy = _make_col_combo("原始实测能量列（可选，默认 (None)；选中后随明细表一并保存）")
+        self.hgp_col_raw_cap = _make_col_combo("原始实测容量列（可选，默认 Null；选中后随明细表一并保存）")
+        self.hgp_col_raw_energy = _make_col_combo("原始实测能量列（可选，默认 Null；选中后随明细表一并保存）")
 
         self.hgp_chg_step_combo = QComboBox()
         self.hgp_chg_step_combo.setEditable(True)
-        self.hgp_chg_step_combo.addItem("(自动关键字)")
-        self.hgp_chg_step_combo.setToolTip("从「工步状态列」提取的唯一工步名称中指定充电工步，或保留 (自动关键字)")
+        self.hgp_chg_step_combo.addItem("Auto Keywords")
+        self.hgp_chg_step_combo.setToolTip("从「工步状态列」提取的唯一工步名称中指定充电工步，或保留 Auto Keywords")
 
         self.hgp_dch_step_combo = QComboBox()
         self.hgp_dch_step_combo.setEditable(True)
-        self.hgp_dch_step_combo.addItem("(自动关键字)")
-        self.hgp_dch_step_combo.setToolTip("从「工步状态列」提取的唯一工步名称中指定放电工步，或保留 (自动关键字)")
+        self.hgp_dch_step_combo.addItem("Auto Keywords")
+        self.hgp_dch_step_combo.setToolTip("从「工步状态列」提取的唯一工步名称中指定放电工步，或保留 Auto Keywords")
 
         for txt, w, r, c in [
             ("循环号列:",       self.hgp_col_cycle,       0, 0),
@@ -311,8 +323,8 @@ class HGPMixin:
         self.hgp_step_mode_combo.addItem("仅电流符号", "current")
 
         self.hgp_soc_init_combo = QComboBox()
-        self.hgp_soc_init_combo.addItem("OCV 反查", "ocv_lookup")
-        self.hgp_soc_init_combo.addItem("固定 0 / 1", "fixed")
+        self.hgp_soc_init_combo.addItem("OCV 查表", "ocv_lookup")
+        self.hgp_soc_init_combo.addItem("充电0/放电1", "fixed")
 
         self.hgp_cap_mode_combo = QComboBox()
         self.hgp_cap_mode_combo.addItem("手动指定容量", "manual")
@@ -338,7 +350,7 @@ class HGPMixin:
 
         self._hgp_cached_cap_manual = ""
         self._hgp_cached_pulse_cyc = "3 / 4"
-        self.hgp_pulse_cyc_edit = QLineEdit("NULL")
+        self.hgp_pulse_cyc_edit = QLineEdit("Null")
         self.hgp_pulse_cyc_edit.setToolTip("脉冲放电循环 / 脉冲充电循环（仅独立脉冲循环模式生效）")
         self.hgp_pulse_cyc_edit.setEnabled(False)
 
@@ -529,12 +541,27 @@ class HGPMixin:
             self.hgp_file_list.addItem(os.path.basename(fp))
             self.hgp_file_list.item(self.hgp_file_list.count() - 1).setToolTip(fp)
 
+    def _hgp_get_browse_dir(self, prefer_ocv: bool = False) -> str:
+        cands = (
+            [getattr(self, "hgp_last_ocv_dir", ""), getattr(self, "hgp_last_data_dir", ""), getattr(self, "_last_browse_dir", "")]
+            if prefer_ocv else
+            [getattr(self, "hgp_last_data_dir", ""), getattr(self, "hgp_last_ocv_dir", ""), getattr(self, "_last_browse_dir", "")]
+        )
+        for d in cands:
+            if d and os.path.isdir(d):
+                return d
+        return ""
+
     def _hgp_add_files(self):
+        start_dir = self._hgp_get_browse_dir(prefer_ocv=False)
         paths, _ = QFileDialog.getOpenFileNames(
-            self, "选择电池充放电测试文件", "", "数据文件 (*.xlsx *.xls *.csv)"
+            self, "选择电池充放电测试文件", start_dir, "数据文件 (*.xlsx *.xls *.csv)"
         )
         if not paths:
             return
+        self.hgp_last_data_dir = os.path.dirname(os.path.abspath(paths[0]))
+        if hasattr(self, "save_settings") and not getattr(self, "_is_loading_settings", False):
+            self.save_settings()
         added = 0
         for p in paths:
             if p not in self.hgp_files:
@@ -546,9 +573,13 @@ class HGPMixin:
             self._hgp_populate_sheets_from_first_file()
 
     def _hgp_scan_directory(self):
-        folder = QFileDialog.getExistingDirectory(self, "选择包含充放电测试数据的目录")
+        start_dir = self._hgp_get_browse_dir(prefer_ocv=False)
+        folder = QFileDialog.getExistingDirectory(self, "选择包含充放电测试数据的目录", start_dir)
         if not folder:
             return
+        self.hgp_last_data_dir = os.path.abspath(folder)
+        if hasattr(self, "save_settings") and not getattr(self, "_is_loading_settings", False):
+            self.save_settings()
         ex_kws = ["OCV", "对比", "汇总", "~$"]
         found = []
         for pat in ("*.xlsx", "*.xls", "*.csv"):
@@ -691,7 +722,7 @@ class HGPMixin:
         for key, cmb, auto_match in combos:
             cmb.blockSignals(True)
             cmb.clear()
-            cmb.addItem("(None)")
+            cmb.addItem("Null")
             for c in cols:
                 cmb.addItem(c)
             if auto_match:
@@ -701,7 +732,7 @@ class HGPMixin:
                 else:
                     cmb.setCurrentIndex(0)
             else:
-                cmb.setCurrentIndex(0)  # 容量与能量列默认 (None)
+                cmb.setCurrentIndex(0)  # 容量与能量列默认 Null
             cmb.blockSignals(False)
 
         # 填充双列可多选温度复选框（自动勾选匹配温度命名模式的列）
@@ -719,10 +750,10 @@ class HGPMixin:
         self.hgp_dch_step_combo.blockSignals(True)
         self.hgp_chg_step_combo.clear()
         self.hgp_dch_step_combo.clear()
-        self.hgp_chg_step_combo.addItem("(自动关键字)")
-        self.hgp_dch_step_combo.addItem("(自动关键字)")
+        self.hgp_chg_step_combo.addItem("Auto Keywords")
+        self.hgp_dch_step_combo.addItem("Auto Keywords")
 
-        if self.hgp_files and step_col and step_col != "(None)":
+        if self.hgp_files and step_col and step_col.lower() not in ("null", "(none)"):
             fp = self.hgp_files[0]
             ext = os.path.splitext(fp)[1].lower()
             sh = self._hgp_get_selected_sheet()
@@ -808,11 +839,46 @@ class HGPMixin:
     def _hgp_get_checked_temp_cols(self):
         return [c for c, cb in self.hgp_temp_checks.items() if cb.isChecked()]
 
+    def _hgp_update_custom_ocv_label(self):
+        if self.hgp_ocv_path and os.path.exists(self.hgp_ocv_path):
+            bn = os.path.basename(self.hgp_ocv_path)
+            self.hgp_ocv_src_combo.setItemText(0, f"自定义: {bn}")
+            self.hgp_ocv_src_combo.setToolTip(
+                f"当前自定义 OCV: {self.hgp_ocv_path}\n"
+                f"Sheet={self.hgp_ocv_sheet or '首Sheet'}, SOC={self.hgp_ocv_soc_col}, OCV={self.hgp_ocv_val_col}"
+            )
+        else:
+            self.hgp_ocv_src_combo.setItemText(0, "自定义 OCV 文件")
+            self.hgp_ocv_src_combo.setToolTip("选择内置示例 OCV 或点击右侧「选择OCV」导入自定义标定文件")
+
+    def _hgp_apply_saved_settings(self, settings: dict):
+        """从全局 settings.json 恢复上次的目录与 OCV 选择记忆。"""
+        self.hgp_last_data_dir = str(settings.get("hgp_last_data_dir", "") or "")
+        self.hgp_last_ocv_dir = str(settings.get("hgp_last_ocv_dir", "") or "")
+        saved_ocv_path = str(settings.get("hgp_ocv_path", "") or "")
+        if saved_ocv_path and os.path.exists(saved_ocv_path):
+            self.hgp_ocv_path = saved_ocv_path
+            self.hgp_ocv_sheet = settings.get("hgp_ocv_sheet", None)
+            self.hgp_ocv_soc_col = str(settings.get("hgp_ocv_soc_col", "SOC") or "SOC")
+            self.hgp_ocv_val_col = str(settings.get("hgp_ocv_val_col", "avOCV") or "avOCV")
+        self._hgp_update_custom_ocv_label()
+        saved_src = settings.get("hgp_ocv_source", None)
+        if saved_src:
+            idx = self.hgp_ocv_src_combo.findData(saved_src)
+            if idx >= 0:
+                self.hgp_ocv_src_combo.blockSignals(True)
+                self.hgp_ocv_src_combo.setCurrentIndex(idx)
+                self.hgp_ocv_src_combo.blockSignals(False)
+
     def _hgp_on_ocv_src_changed(self):
-        self.hgp_custom_ocv_row.setVisible(self.hgp_ocv_src_combo.currentData() == "custom")
+        if hasattr(self, "save_settings") and not getattr(self, "_is_loading_settings", False):
+            self.save_settings()
 
     def _hgp_select_ocv_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择 SOC-OCV 标定文件", "", "数据文件 (*.xlsx *.xls *.csv)")
+        start_dir = self._hgp_get_browse_dir(prefer_ocv=True)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 SOC-OCV 标定文件", start_dir, "数据文件 (*.xlsx *.xls *.csv)"
+        )
         if not path:
             return
         try:
@@ -824,10 +890,74 @@ class HGPMixin:
             self.hgp_ocv_sheet = sh
             self.hgp_ocv_soc_col = soc_col
             self.hgp_ocv_val_col = ocv_col
-            self.hgp_ocv_path_edit.setText(f"{os.path.basename(path)} [{soc_col} / {ocv_col}]")
+            self.hgp_last_ocv_dir = os.path.dirname(os.path.abspath(path))
+            self._hgp_update_custom_ocv_label()
+            self.hgp_ocv_src_combo.blockSignals(True)
+            self.hgp_ocv_src_combo.setCurrentIndex(0)
+            self.hgp_ocv_src_combo.blockSignals(False)
+            if hasattr(self, "save_settings") and not getattr(self, "_is_loading_settings", False):
+                self.save_settings()
             self._hgp_log(f"[HGP & DCR] 已绑定 OCV 文件: {os.path.basename(path)} (SOC={soc_col}, OCV={ocv_col})")
         except Exception as e:
             QMessageBox.critical(self, "OCV 读取失败", str(e))
+
+    def _hgp_preview_ocv(self):
+        """在右侧画布预览当前选中的 SOC-OCV 标定曲线。"""
+        if not hasattr(self, "fig") or not hasattr(self, "canvas"):
+            return
+        ocv_src = self.hgp_ocv_src_combo.currentData()
+        try:
+            if ocv_src == "custom":
+                if not self.hgp_ocv_path or not os.path.exists(self.hgp_ocv_path):
+                    QMessageBox.information(self, "提示", "请先点击「选择OCV」导入自定义 SOC-OCV 文件。")
+                    return
+                ext = os.path.splitext(self.hgp_ocv_path)[1].lower()
+                df_o = (
+                    pd.read_csv(self.hgp_ocv_path) if ext == ".csv"
+                    else pd.read_excel(self.hgp_ocv_path, sheet_name=self.hgp_ocv_sheet or 0)
+                )
+                s_arr = pd.to_numeric(df_o[self.hgp_ocv_soc_col], errors="coerce").to_numpy(dtype=float)
+                v_arr = pd.to_numeric(df_o[self.hgp_ocv_val_col], errors="coerce").to_numpy(dtype=float)
+                mask = np.isfinite(s_arr) & np.isfinite(v_arr)
+                s_arr, v_arr = s_arr[mask], v_arr[mask]
+                if np.nanmax(s_arr) > 1.5:
+                    s_arr = s_arr / 100.0
+                order = np.argsort(s_arr)
+                s_arr, v_arr = s_arr[order], v_arr[order]
+                src_label = f"自定义 OCV ({os.path.basename(self.hgp_ocv_path)})"
+            else:
+                npz_path = _hgp_resource_path(os.path.join("SVG", "NormModel_Examples.npz"))
+                s_arr, v_arr = load_builtin_ocv(ocv_src, npz_path)
+                src_label = f"{ocv_src} 示例 OCV (0.05C)"
+
+            if len(s_arr) < 2:
+                QMessageBox.warning(self, "提示", "OCV 有效数据点不足，无法预览。")
+                return
+
+            _apply_plot_font_family(self.hgp_font_combo.currentText())
+            fs_t, fs_l, fs_k, fs_g = self._hgp_get_fontsizes()
+            self.fig.clear()
+            ax = self.fig.add_subplot(111)
+            ax.plot(s_arr * 100.0, v_arr, "-o", color="#2563eb", lw=1.8, ms=3.0 if len(s_arr) <= 120 else 0.0,
+                    label=f"{src_label} ({len(s_arr)} 点)")
+            ax.set_xlabel("荷电状态 SOC / %", fontsize=fs_l)
+            ax.set_ylabel("开路电压 OCV / V", fontsize=fs_l)
+            ax.set_title(
+                f"OCV(SOC) 标定曲线预览  |  SOC: {s_arr[0]*100:.1f}%~{s_arr[-1]*100:.1f}%, "
+                f"OCV: {np.nanmin(v_arr):.3f}~{np.nanmax(v_arr):.3f} V",
+                fontsize=fs_t, fontweight="bold",
+            )
+            ax.grid(True, ls="--", alpha=0.4)
+            ax.legend(fontsize=fs_g, loc="best")
+            ax.tick_params(labelsize=fs_k)
+            self.fig.tight_layout()
+            self.canvas.draw()
+            self._hgp_log(
+                f"[HGP & DCR] 已预览 {src_label}：共 {len(s_arr)} 点，"
+                f"SOC=[{s_arr[0]*100:.2f}%, {s_arr[-1]*100:.2f}%]，OCV=[{np.nanmin(v_arr):.4f}, {np.nanmax(v_arr):.4f}] V。"
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "OCV 预览失败", str(e))
 
     def _hgp_on_cfg_mode_changed(self):
         is_manual = self.hgp_cap_mode_combo.currentData() == "manual"
@@ -839,7 +969,7 @@ class HGPMixin:
             cur_cap = self.hgp_cap_manual_edit.text().strip()
             if cur_cap and cur_cap.upper() != "NULL":
                 self._hgp_cached_cap_manual = cur_cap
-            self.hgp_cap_manual_edit.setText("NULL")
+            self.hgp_cap_manual_edit.setText("Null")
             self.hgp_cap_manual_edit.setEnabled(False)
 
         is_pulse = self.hgp_dcr_src_combo.currentData() == "pulse_cycle"
@@ -852,7 +982,7 @@ class HGPMixin:
             cur_p = self.hgp_pulse_cyc_edit.text().strip()
             if cur_p and cur_p.upper() != "NULL":
                 self._hgp_cached_pulse_cyc = cur_p
-            self.hgp_pulse_cyc_edit.setText("NULL")
+            self.hgp_pulse_cyc_edit.setText("Null")
             self.hgp_pulse_cyc_edit.setEnabled(False)
 
     # --------------------------------------------------------------------------
@@ -927,21 +1057,21 @@ class HGPMixin:
                 ("current", self.hgp_col_current),
             ]:
                 val = cmb.currentText().strip()
-                col_overrides[k] = val if val else "(None)"
-            if col_overrides.get("voltage") in ("", "(None)") or col_overrides.get("current") in ("", "(None)"):
+                col_overrides[k] = val if val else "Null"
+            if col_overrides.get("voltage", "").lower() in ("", "null", "(none)") or col_overrides.get("current", "").lower() in ("", "null", "(none)"):
                 raise ValueError("请在「数据列与工步映射」中明确选择「电压列」和「电流列」。")
             rc_val = self.hgp_col_raw_cap.currentText().strip()
-            raw_cap_col = None if (not rc_val or rc_val == "(None)") else rc_val
+            raw_cap_col = None if (not rc_val or rc_val.lower() in ("null", "(none)")) else rc_val
             re_val = self.hgp_col_raw_energy.currentText().strip()
-            raw_energy_col = None if (not re_val or re_val == "(None)") else re_val
+            raw_energy_col = None if (not re_val or re_val.lower() in ("null", "(none)")) else re_val
             temp_cols_sel = self._hgp_get_checked_temp_cols()
 
         chg_step_sel = self.hgp_chg_step_combo.currentText().strip()
         dch_step_sel = self.hgp_dch_step_combo.currentText().strip()
         extra_kw = {}
-        if chg_step_sel and chg_step_sel != "(自动关键字)":
+        if chg_step_sel and chg_step_sel != "Auto Keywords":
             extra_kw["charge_keywords"] = [chg_step_sel]
-        if dch_step_sel and dch_step_sel != "(自动关键字)":
+        if dch_step_sel and dch_step_sel != "Auto Keywords":
             extra_kw["discharge_keywords"] = [dch_step_sel]
 
         cfg = HGPAnalysisConfig(
@@ -1220,8 +1350,7 @@ class HGPMixin:
             self.hgp_ocv_sheet = p.get("ocv_sheet", None)
             self.hgp_ocv_soc_col = str(p.get("ocv_soc_col", "SOC"))
             self.hgp_ocv_val_col = str(p.get("ocv_val_col", "avOCV"))
-            if self.hgp_ocv_path:
-                self.hgp_ocv_path_edit.setText(f"{os.path.basename(self.hgp_ocv_path)} [{self.hgp_ocv_soc_col} / {self.hgp_ocv_val_col}]")
+            self._hgp_update_custom_ocv_label()
             self.hgp_vscale_edit.setText(str(p.get("vscale", "1.0")))
             self.hgp_iscale_edit.setText(str(p.get("iscale", "1.0")))
             if self.hgp_files and os.path.exists(self.hgp_files[0]):

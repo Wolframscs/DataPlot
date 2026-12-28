@@ -1434,7 +1434,7 @@ class NormModelMixin:
             cur_txt = self.nm_sim_temp_edit.text().strip()
             if cur_txt and cur_txt.upper() != "NULL":
                 self._nm_prev_sim_temp = cur_txt
-            self.nm_sim_temp_edit.setText("NULL")
+            self.nm_sim_temp_edit.setText("Null")
             self.nm_sim_temp_edit.setEnabled(False)
         else:
             self.nm_sim_temp_edit.setText(self._nm_prev_sim_temp or "25")

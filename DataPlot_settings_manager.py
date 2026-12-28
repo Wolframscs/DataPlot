@@ -140,7 +140,15 @@ class SettingsMixin:
             'canvas_width': existing_cw,
             'win_height_pct': self.win_height_pct_var.get() if hasattr(self, 'win_height_pct_var') else '0.85',
             'canvas_bg': self.canvas_bg_var.get() if hasattr(self, 'canvas_bg_var') else '默认(白色)',
-            'last_browse_dir': browse_dir
+            'last_browse_dir': browse_dir,
+            # HGP & DCR 模块目录与 OCV 记忆
+            'hgp_last_data_dir': getattr(self, 'hgp_last_data_dir', ''),
+            'hgp_last_ocv_dir': getattr(self, 'hgp_last_ocv_dir', ''),
+            'hgp_ocv_source': self.hgp_ocv_src_combo.currentData() if hasattr(self, 'hgp_ocv_src_combo') else 'custom',
+            'hgp_ocv_path': getattr(self, 'hgp_ocv_path', ''),
+            'hgp_ocv_sheet': getattr(self, 'hgp_ocv_sheet', None),
+            'hgp_ocv_soc_col': getattr(self, 'hgp_ocv_soc_col', 'SOC'),
+            'hgp_ocv_val_col': getattr(self, 'hgp_ocv_val_col', 'avOCV'),
         }
         try:
             with open(settings_path, 'w', encoding='utf-8') as f:
@@ -307,6 +315,8 @@ class SettingsMixin:
                     self.canvas_width_var.set(str(cw))
                 if hasattr(self, 'apply_loaded_panel_and_canvas_width'):
                     self.apply_loaded_panel_and_canvas_width()
+                if hasattr(self, '_hgp_apply_saved_settings'):
+                    self._hgp_apply_saved_settings(settings)
         except FileNotFoundError:
             pass  # 使用默认设置
         except Exception as e:

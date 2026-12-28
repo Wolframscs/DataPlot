@@ -142,7 +142,7 @@ def resolve_columns(
     for key, candidates in COLUMN_CANDIDATES.items():
         if key in overrides:
             target = overrides[key]
-            if not target or str(target) == "(None)":
+            if not target or str(target).strip().lower() in ("(none)", "null", "none"):
                 resolved[key] = None
                 continue
             if target not in df.columns:
